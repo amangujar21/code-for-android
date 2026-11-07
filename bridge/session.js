@@ -41,8 +41,11 @@ class InputQueue {
  * a reconnecting client can replay what it missed.
  */
 export class LiveSession {
-  constructor({ id, cwd, model, mode, effort, resume, queryFn, queryOptions, uploadsDir, onClosed }) {
+  constructor({ id, cwd, model, mode, effort, resume, queryFn, queryOptions, uploadsDir, onClosed, onState }) {
     this.id = id;
+    // Event numbers restart at 1 for every LiveSession, even one that resumes the same conversation.
+    // The epoch tells a reconnecting client whether its last seen number still means anything.
+    this.epoch = randomUUID();
     this.cwd = cwd;
     this.model = model ?? null;
     this.mode = PERMISSION_MODES.has(mode) ? mode : 'default';
@@ -59,6 +62,7 @@ export class LiveSession {
     this.closed = false;
     this.uploadsDir = uploadsDir;
     this.onClosed = onClosed;
+    this.onState = onState;
     this.input = new InputQueue();
 
     this.query = queryFn({
@@ -128,6 +132,7 @@ export class LiveSession {
     if (this.state === state) return;
     this.state = state;
     this.#emit({ type: 'state', state, model: this.model, mode: this.mode, effort: this.effort });
+    this.onState?.(this);
   }
 
   #askPermission(toolName, input, opts) {
@@ -251,6 +256,7 @@ export class LiveSession {
     const init = await this.init;
     return {
       sessionId: this.id,
+      epoch: this.epoch,
       cwd: this.cwd,
       state: this.state,
       model: this.model,

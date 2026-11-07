@@ -14,7 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,12 +25,10 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.amang.claudetermux.bridge.ConnectionState
-import dev.amang.claudetermux.bridge.TermuxLauncher
 import dev.amang.claudetermux.ui.chat.ChatScreen
 import dev.amang.claudetermux.ui.onboarding.OnboardingScreen
 import dev.amang.claudetermux.ui.sessions.SessionsScreen
 import dev.amang.claudetermux.ui.theme.AppTheme
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
@@ -114,18 +111,14 @@ private fun AppNavigation(nav: NavHostController, start: String) {
     }
 }
 
-/** If the bridge isn't running (e.g. after a reboot), ask Termux to start it, once per app launch. */
+/**
+ * If the bridge isn't running (after a reboot, or Android stopped it), ask Termux to start it.
+ * Runs while the app is on screen; [App.wakeBridge] keeps it to one attempt every 30 seconds.
+ */
 @Composable
 private fun BridgeAutoStart(app: App) {
     val state by app.bridge.state.collectAsStateWithLifecycle()
-    var attempted by remember { mutableStateOf(false) }
     LaunchedEffect(state) {
-        if (state !is ConnectionState.Unreachable || attempted) return@LaunchedEffect
-        if (!app.settings.current().onboarded) return@LaunchedEffect
-        attempted = true
-        if (TermuxLauncher.startBridge(app) == null) {
-            delay(2500)
-            app.bridge.retryNow()
-        }
+        if (state is ConnectionState.Unreachable) app.wakeBridge()
     }
 }

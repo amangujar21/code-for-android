@@ -15,9 +15,11 @@ Android app (Compose)  <->  ws://127.0.0.1:8765 + token  <->  bridge (Node, in T
 
 1. Install Termux from F-Droid or GitHub (not the Play Store build) and open it once so it finishes
    its own first-time install.
-2. Install the APK, open it and tap **Set up**. Allow "Run commands in Termux", then tap
+2. Install the APK from [Releases](https://github.com/amangujar21/code-for-termux/releases), open it
+   and tap **Set up**. Allow "Run commands in Termux", then tap
    "Use this folder" and "Allow" on the Termux folder that opens. The app installs everything else
-   in Termux in the background and shows its progress.
+   in Termux in the background and shows its progress. Setup first runs `pkg upgrade`, which updates
+   every package already installed in Termux.
 3. Tap **Sign in**. Termux opens Claude's sign-in, then sends you back to the app.
 
 The folder step lets the app turn on Termux's `allow-external-apps` setting, which Termux requires
@@ -27,9 +29,21 @@ can then run commands in Termux, so grant it sparingly.
 If automatic setup does not work on your phone, Advanced on the setup screen has a command to paste
 into Termux instead.
 
-Claude Code has no Android build. Setup downloads the official linux-arm64 binary and patches it to
-load Termux's glibc. Scripts that rely on Termux's `LD_PRELOAD` shebang fix may not run from Claude's
-Bash tool.
+Claude Code has no Android build. Setup downloads the official linux-arm64 binary (the version the
+bridge's Agent SDK was built for, checked against npm's published sha512) and patches it to load
+Termux's glibc. Scripts that rely on Termux's `LD_PRELOAD` shebang fix may not run from Claude's
+Bash tool. An app update installs a newer Claude Code when its bridge needs one.
+
+## Keeping it running
+
+Android 12 and later stop background apps' child processes ("phantom process killer"), which can
+kill the bridge or Claude in the middle of a turn. If sessions die with no error, turn it off:
+Android 14 and later have **Developer options → Disable child process restrictions**; on Android
+12-13 run `adb shell settings put global settings_enable_monitor_phantom_procs false` from a PC.
+Allowing Termux unrestricted battery use also helps.
+
+The bridge restarts itself if it crashes, and the app starts it again whenever it opens and cannot
+reach it. It holds Termux's wake lock only while a session is open, so an idle phone can sleep.
 
 ## Bundled novel-writing skills
 

@@ -5,16 +5,19 @@
 # normally started by the app itself through Termux's RUN_COMMAND intent:
 #   curl -s http://127.0.0.1:<port>/setup | bash
 #
-# Installs Node, Claude Code (official linux-arm64 binary run through Termux's
-# glibc), and the bridge server into ~/.claude-bridge. Safe to re-run.
+# Installs Node, the bridge server into ~/.claude-bridge, and the Claude Code
+# version the bridge's Agent SDK was built for (the official linux-arm64 binary,
+# run through Termux's glibc). Safe to re-run.
 set -euo pipefail
 
 TOKEN="__TOKEN__"
 BRIDGE_PORT="__BRIDGE_PORT__"
 SETUP_URL="__SETUP_URL__"
-# "bridge" only replaces the bridge, which is all an app update needs. Anything else installs everything.
+# "bridge" replaces the bridge, and Claude Code only when the new bridge needs another version.
+# Anything else installs everything.
 MODE="__MODE__"
-CLAUDE_VERSION="${CLAUDE_VERSION:-latest}"
+# Normally the version the Agent SDK expects; set CLAUDE_VERSION to override.
+CLAUDE_VERSION="${CLAUDE_VERSION:-}"
 
 BRIDGE_HOME="$HOME/.claude-bridge"
 CLAUDE_DIR="$BRIDGE_HOME/claude"
@@ -53,6 +56,8 @@ finish() {
   rm -rf "$WORK"
   rm -f "$LOCK"
   if [ "$code" -ne 0 ]; then
+    # On success the new bridge releases it (and takes it again while sessions are live).
+    command -v termux-wake-unlock >/dev/null 2>&1 && termux-wake-unlock || true
     sleep 1 # let tee catch up
     tail -n 25 "$LOG" | sed 's/\x1b\[[0-9;]*m//g' | tr -cd '\11\12\40-\176' |
       curl -fsS -m 5 -X POST --data-binary @- "$SETUP_URL/failed" >/dev/null 2>&1 || true
@@ -106,20 +111,45 @@ install_packages() {
   [ -x "$GLIBC_LD" ] || die "glibc loader not found at $GLIBC_LD after installing glibc-runner."
 }
 
+# Prints the installed Claude Code version, or nothing.
+installed_claude_version() {
+  if [ -f "$CLAUDE_DIR/version" ]; then
+    cat "$CLAUDE_DIR/version"
+  elif [ -x "$CLAUDE_DIR/claude.bin" ]; then
+    env -u LD_PRELOAD "$CLAUDE_DIR/claude.bin" --version 2>/dev/null | awk 'NR == 1 { print $1 }' || true
+  fi
+}
+
+# Prints the sha512 of $1 in npm's integrity format.
+sha512_of() {
+  node -e 'const h = require("crypto").createHash("sha512");
+require("fs").createReadStream(process.argv[1]).on("data", (d) => h.update(d)).on("end", () => console.log("sha512-" + h.digest("base64")));' "$1"
+}
+
 install_claude() {
-  local pkg="@anthropic-ai/claude-code-linux-arm64@$CLAUDE_VERSION" url
+  local version="$1" pkg url integrity bin
+  pkg="@anthropic-ai/claude-code-linux-arm64@$version"
   mkdir -p "$CLAUDE_DIR"
 
   progress claude 0
-  say "Downloading Claude Code ($CLAUDE_VERSION)"
+  say "Downloading Claude Code $version"
   # The published package is tagged linux/arm64, so fetch the tarball directly
   # instead of letting npm reject it on Android.
   url="$(npm view "$pkg" dist.tarball 2>/dev/null | tail -n 1)" || url=""
+  integrity="$(npm view "$pkg" dist.integrity 2>/dev/null | tail -n 1)" || integrity=""
   (
     cd "$WORK"
-    # curl can report how far the download is; npm pack is the fallback.
+    rm -rf package claude.tgz
+    # curl can report how far the download is; npm pack (which checks the download itself) is the fallback.
     case "$url" in
-      https://*) download "$url" claude.tgz || rm -f claude.tgz ;;
+      https://*)
+        if [ -n "$integrity" ]; then
+          download "$url" claude.tgz || rm -f claude.tgz
+          if [ -f claude.tgz ] && [ "$(sha512_of claude.tgz)" != "$integrity" ]; then
+            die "The Claude Code download does not match the checksum npm publishes for it. Try again later."
+          fi
+        fi
+        ;;
     esac
     if [ ! -f claude.tgz ]; then
       npm pack --silent "$pkg" >/dev/null
@@ -129,33 +159,42 @@ install_claude() {
     say "Unpacking Claude Code"
     tar -xzf claude.tgz
   )
-  BIN_SRC="$(find "$WORK/package" -type f -size +20M | head -n 1)"
-  [ -n "$BIN_SRC" ] || die "Could not find the Claude Code binary inside the npm package."
-  install -m 755 "$BIN_SRC" "$CLAUDE_DIR/claude.bin"
+  bin="$WORK/package/claude"
+  [ -f "$bin" ] || bin="$(find "$WORK/package" -type f -size +20M | head -n 1)"
+  [ -n "$bin" ] && [ -f "$bin" ] || die "Could not find the Claude Code binary inside the npm package."
+  install -m 755 "$bin" "$CLAUDE_DIR/claude.bin.new"
 
   say "Patching the binary to use Termux's glibc"
-  patchelf --set-interpreter "$GLIBC_LD" "$CLAUDE_DIR/claude.bin"
+  patchelf --set-interpreter "$GLIBC_LD" "$CLAUDE_DIR/claude.bin.new"
+  if ! CLAUDE_REPORTED="$(env -u LD_PRELOAD "$CLAUDE_DIR/claude.bin.new" --version 2>&1)"; then
+    rm -f "$CLAUDE_DIR/claude.bin.new"
+    die "Claude Code does not start on this device: $CLAUDE_REPORTED"
+  fi
+  # A running bridge keeps using the old file until it restarts.
+  mv -f "$CLAUDE_DIR/claude.bin.new" "$CLAUDE_DIR/claude.bin"
+  printf '%s' "$CLAUDE_REPORTED" | awk 'NR == 1 { print $1 }' > "$CLAUDE_DIR/version"
+  say "Claude Code works: $CLAUDE_REPORTED"
+}
 
-  # termux-exec's LD_PRELOAD is a bionic library and crashes glibc programs.
+# termux-exec's LD_PRELOAD is a bionic library and crashes glibc programs.
+# Claude Code's bundled ripgrep is a plain linux binary; Termux's ripgrep package is used instead.
+write_claude_wrapper() {
   cat > "$PREFIX/bin/claude" <<EOF
 #!$PREFIX/bin/sh
 unset LD_PRELOAD
 export DISABLE_AUTOUPDATER=1
+export USE_BUILTIN_RIPGREP=0
 exec "$CLAUDE_DIR/claude.bin" "\$@"
 EOF
   chmod 755 "$PREFIX/bin/claude"
-
-  if ! CLAUDE_REPORTED="$(claude --version 2>&1)"; then
-    die "Claude Code does not start on this device: $CLAUDE_REPORTED"
-  fi
-  say "Claude Code works: $CLAUDE_REPORTED"
 }
 
 if [ "$MODE" = bridge ] && [ -x "$CLAUDE_DIR/claude.bin" ] && command -v node >/dev/null 2>&1; then
   say "Updating the bridge"
+  FULL=0
 else
   install_packages
-  install_claude
+  FULL=1
 fi
 
 progress bridge
@@ -165,6 +204,19 @@ mkdir -p "$BRIDGE_HOME/app.new"
 tar -xzf "$WORK/bridge.tgz" -C "$BRIDGE_HOME/app.new"
 # The SDK's optional native binaries have no Android build; we point it at the patched one instead.
 (cd "$BRIDGE_HOME/app.new" && npm install --omit=dev --omit=optional --no-audit --no-fund --silent)
+
+# Each Agent SDK release is built against one Claude Code version; another may not speak its protocol.
+if [ -z "$CLAUDE_VERSION" ]; then
+  CLAUDE_VERSION="$(cd "$BRIDGE_HOME/app.new" && node -p 'JSON.parse(require("fs").readFileSync("node_modules/@anthropic-ai/claude-agent-sdk/package.json", "utf8")).claudeCodeVersion || "latest"' 2>/dev/null)" || CLAUDE_VERSION=""
+  CLAUDE_VERSION="${CLAUDE_VERSION:-latest}"
+fi
+INSTALLED_VERSION="$(installed_claude_version)"
+if [ "$FULL" = 1 ] || [ "$CLAUDE_VERSION" = latest ] || [ "$INSTALLED_VERSION" != "$CLAUDE_VERSION" ]; then
+  install_claude "$CLAUDE_VERSION"
+else
+  say "Claude Code $INSTALLED_VERSION is already installed"
+fi
+write_claude_wrapper
 rm -rf "$BRIDGE_HOME/app.old"
 [ -d "$BRIDGE_HOME/app" ] && mv "$BRIDGE_HOME/app" "$BRIDGE_HOME/app.old"
 mv "$BRIDGE_HOME/app.new" "$BRIDGE_HOME/app"

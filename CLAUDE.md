@@ -30,7 +30,7 @@ node --test --test-name-pattern "<name>" bridge/test/bridge.test.js
 node bridge/tools/smoke.js            # end-to-end against the real Claude Code on this machine (CLAUDE_BIN to override)
 ```
 
-There is no linter configured.
+There is no linter configured. CI (`.github/workflows/ci.yml`) runs the bridge tests, the app unit tests and a debug build; a bridge test fails if the three version strings below disagree.
 
 The release APK is what gets installed on the phone. Updates must be signed with the same key (`release.jks` / `keystore.properties`, both gitignored), so do not regenerate it.
 
@@ -47,7 +47,7 @@ The release APK is what gets installed on the phone. Updates must be signed with
 
 Adding a setup step means touching both ends: a `progress <name>` call in the script and its entry in `setupSteps` (`OnboardingScreen.kt`), which holds the label and the step's share of the progress bar.
 
-**App updates replace the bridge.** When the connected bridge's version differs from the app's `versionName` (`Hello.outdated`), the sessions screen and onboarding offer Update, which runs `<url>/update`: the same script with `MODE=bridge`, skipping the package and Claude Code installs. A bridge change therefore only reaches an existing install if the version strings are bumped.
+**App updates replace the bridge.** When the connected bridge's version differs from the app's `versionName` (`Hello.outdated`), the sessions screen and onboarding offer Update, which runs `<url>/update`: the same script with `MODE=bridge`, skipping the package install. Claude Code is reinstalled only when the bridge's Agent SDK `claudeCodeVersion` differs from `~/.claude-bridge/claude/version`, so bumping the SDK also updates Claude Code on the phone. A bridge change therefore only reaches an existing install if the version strings are bumped.
 
 **Sign-in happens in Termux** (`TermuxLauncher.openSignIn` runs `claude auth login`), from onboarding, from `/login`, or from the card the chat shows when a turn fails with `authentication_failed`. Claude Code rereads its credentials every turn, so open sessions keep working afterwards.
 
@@ -55,7 +55,7 @@ Adding a setup step means touching both ends: a `progress <name>` call in the sc
 
 **Runtime.** `App` owns the singletons: `Settings` (DataStore; holds the pairing token, endpoint, onboarding flags), `BridgeClient` and `TurnTracker`. `BridgeClient` keeps one auto-reconnecting WebSocket, correlates requests by `id`/`replyTo`, and exposes `state` plus a shared `events` flow. `Protocol.kt` holds the serializable message types and must match `bridge/protocol.md`.
 
-**Sessions outlive connections.** In the bridge, `LiveSession` (`session.js`) keeps a streaming Agent SDK `query` alive regardless of whether the app is connected, and appends everything the app renders to a per-session sequenced event buffer. `session.open` with `afterSeq` replays what a reconnecting client missed (or full `history` if events were lost). On the app side `ChatReducer` is a pure fold of history plus live events into `ChatState`; it tracks `lastSeq` and is where rendering logic for SDK messages belongs. `ChatViewModel` wires it to the bridge. SDK messages cross the bridge verbatim inside `sdk` events, so new Claude Code message shapes are handled in the reducer, not the bridge.
+**Sessions outlive connections.** In the bridge, `LiveSession` (`session.js`) keeps a streaming Agent SDK `query` alive regardless of whether the app is connected, and appends everything the app renders to a per-session sequenced event buffer. `session.open` with `afterSeq` replays what a reconnecting client missed (or full `history` if events were lost). Numbers restart at 1 for every `LiveSession`, so each has a random `epoch`; when the client's `epoch` differs or its `afterSeq` is past the session's `seq`, the bridge starts it over from the transcript. The reaper closes sessions that are not running and have no subscriber for 30 minutes, including ones waiting for a permission answer. On Android the bridge holds Termux's wake lock while any session is live. `start-bridge.sh --supervise` is the loop that restarts node when it exits; `bridge.pid` is the supervisor's pid. On the app side `ChatReducer` is a pure fold of history plus live events into `ChatState`; it tracks `lastSeq` and is where rendering logic for SDK messages belongs. `ChatViewModel` wires it to the bridge. SDK messages cross the bridge verbatim inside `sdk` events, so new Claude Code message shapes are handled in the reducer, not the bridge.
 
 `createBridge({ sdk, token, ... })` takes the SDK module as a parameter; tests inject a fake one.
 

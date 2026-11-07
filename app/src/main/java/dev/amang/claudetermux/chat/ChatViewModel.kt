@@ -45,6 +45,8 @@ data class PendingAttachment(val uri: Uri, val name: String, val mimeType: Strin
 
 data class ChatUi(
     val sessionId: String? = null,
+    /** The bridge's epoch for the session; event numbers are only comparable within one. */
+    val epoch: String? = null,
     val title: String = "New session",
     val cwd: String = "",
     val chat: ChatState = ChatState(),
@@ -120,6 +122,7 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
                     put("mode", settings.mode)
                 }
                 put("afterSeq", current.chat.lastSeq)
+                current.epoch?.let { put("epoch", it) }
             }
             var chat = if (opened.history != null) {
                 ChatReducer.fromHistory(opened.history, current.chat).copy(lastSeq = 0)
@@ -146,6 +149,7 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
             _ui.update {
                 it.copy(
                     sessionId = opened.sessionId,
+                    epoch = opened.epoch,
                     cwd = opened.cwd,
                     chat = chat,
                     models = opened.models,
@@ -167,7 +171,7 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
     }
 
     fun retry() {
-        viewModelScope.launch { if (bridge.state.value is ConnectionState.Connected) open() else bridge.retryNow() }
+        viewModelScope.launch { if (bridge.state.value is ConnectionState.Connected) open() else app.wakeBridge(force = true) }
     }
 
     private fun apply(seq: Long, event: kotlinx.serialization.json.JsonObject) {

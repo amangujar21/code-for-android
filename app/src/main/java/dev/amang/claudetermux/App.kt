@@ -3,13 +3,17 @@ package dev.amang.claudetermux
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.SystemClock
 import dev.amang.claudetermux.bridge.BridgeClient
+import dev.amang.claudetermux.bridge.ConnectionState
 import dev.amang.claudetermux.bridge.Endpoint
+import dev.amang.claudetermux.bridge.TermuxLauncher
 import dev.amang.claudetermux.data.Settings
 import dev.amang.claudetermux.service.TurnTracker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -26,6 +30,28 @@ class App : Application() {
     /** True while any activity is visible; used to decide whether a notification is worth posting. */
     var inForeground = false
         private set
+
+    private var lastBridgeStart = 0L
+
+    /**
+     * Has Termux start the bridge when it is not answering (after a reboot, or when Android stopped
+     * it), then reconnects. Unforced calls do this at most every 30 seconds. Only call it while an
+     * activity is visible: Android does not let a background app start Termux's service.
+     */
+    fun wakeBridge(force: Boolean = false) {
+        val state = bridge.state.value
+        if (state is ConnectionState.Connected || state is ConnectionState.Unauthorized) return
+        scope.launch {
+            if (settings.current().onboarded) {
+                val now = SystemClock.elapsedRealtime()
+                if (force || lastBridgeStart == 0L || now - lastBridgeStart > 30_000) {
+                    lastBridgeStart = now
+                    if (TermuxLauncher.startBridge(this@App) == null) delay(2500)
+                }
+            }
+            bridge.retryNow()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()

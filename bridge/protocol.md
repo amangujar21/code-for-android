@@ -16,7 +16,7 @@ A wrong token gets `{ok:false,error:"unauthorized"}` and close code 4401.
 | `hello` | `token` | Bridge version, home directory |
 | `bridge.status` | `fresh?` | Account, models, commands, Claude Code version. Cached for a minute unless `fresh`, which asks a new Claude Code process. A signed-out account has `tokenSource: "none"` |
 | `sessions.list` | `dir?`, `limit?`, `offset?` | Rows carry `state` when the session is live |
-| `session.open` | `sessionId?`, `cwd?`, `model?`, `mode?`, `effort?`, `afterSeq?` | Starts or resumes, subscribes, returns `history` (when `afterSeq` is 0 or events were lost) plus buffered `events` |
+| `session.open` | `sessionId?`, `cwd?`, `model?`, `mode?`, `effort?`, `afterSeq?`, `epoch?` | Starts or resumes, subscribes, returns `epoch`, `history` (when `afterSeq` is 0, events were lost, or the client's numbers belong to another epoch) plus buffered `events` |
 | `session.leave` / `session.stop` | `sessionId` | Unsubscribe / end the process |
 | `user.message` | `sessionId`, `text`, `attachments[]` | Attachment: `{kind:"image",mediaType,data}` or `{kind:"file",name,data}` (base64) |
 | `interrupt` | `sessionId` | |
@@ -32,5 +32,7 @@ A wrong token gets `{ok:false,error:"unauthorized"}` and close code 4401.
 (`idle` / `running` / `waiting_permission`, plus model, mode, effort), `permission.request`,
 `permission.resolved`, `error`, `closed`.
 
-Events are numbered per session. Streamed deltas are dropped from the replay buffer once the
+Events are numbered per session, starting again at 1 whenever the bridge starts a new process for
+it; the `epoch` from `session.open` says which numbering a client is following. If the `epoch` sent
+back differs, or `afterSeq` is past the session's `seq`, the bridge treats `afterSeq` as 0. Streamed deltas are dropped from the replay buffer once the
 complete assistant message has arrived.

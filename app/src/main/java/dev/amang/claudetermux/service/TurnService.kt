@@ -54,7 +54,8 @@ class TurnTracker(private val app: App) {
             }
         }
 
-        val anyRunning = states.values.any { it == RunState.Running }
+        // Waiting for a permission answer counts: the socket has to stay up for the answer to arrive.
+        val anyRunning = states.values.isNotEmpty()
         val intent = Intent(app, TurnService::class.java)
         if (anyRunning) {
             // Starting a foreground service from the background is not allowed; the turn was
@@ -117,4 +118,9 @@ class TurnService : Service() {
         )
         return START_NOT_STICKY
     }
+
+    // Android 15 limits dataSync services to six hours a day and expects them to stop promptly when told.
+    override fun onTimeout(startId: Int) = stopSelf()
+
+    override fun onTimeout(startId: Int, fgsType: Int) = stopSelf()
 }

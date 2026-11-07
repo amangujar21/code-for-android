@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Bridge tests (includes the app/bridge version check)
+        working-directory: bridge
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Shell scripts parse
+        run: |
+          bash -n scripts/setup-termux.sh
+          sh -n bridge/start-bridge.sh
+
+  app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: App unit tests and debug build
+        run: bash ./gradlew testDebugUnitTest assembleDebug --console=plain

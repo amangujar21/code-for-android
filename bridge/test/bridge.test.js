@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import WebSocket from 'ws';
-import { createBridge } from '../server.js';
+import { BRIDGE_VERSION, createBridge } from '../server.js';
 
 const TOKEN = 'test-token-0123456789abcdef';
 
@@ -268,4 +270,113 @@ test('a fresh bridge.status asks a new process instead of a running session', as
   assert.equal(sdk.calls.queries, before + 1);
   assert.equal(status.account.email, 'me@example.com');
   c.ws.close();
+});
+
+/** A bridge of its own, for tests that look at timers, the wake lock or the uploads folder. */
+async function separateBridge(extra = {}) {
+  const wake = [];
+  const home = mkdtempSync(path.join(os.tmpdir(), 'bridge-own-'));
+  const own = createBridge({ token: TOKEN, sdk: fakeSdk(), home: os.tmpdir(), bridgeHome: home, sharedStorage: null, wakeLock: (on) => wake.push(on), ...extra });
+  const ownPort = await own.listen(0);
+  const c = client(ownPort, { authorization: `Bearer ${TOKEN}` });
+  await c.opened;
+  return { own, c, wake, home };
+}
+
+const until = async (check) => {
+  for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(check());
+};
+
+test('a session that was closed and resumed starts its client over', async () => {
+  const c = client(port, { authorization: `Bearer ${TOKEN}` });
+  await c.opened;
+  const first = await c.request('session.open', {});
+  await c.request('user.message', { sessionId: first.sessionId, text: 'hi' });
+  await c.waitFor(isResult);
+  const lastSeq = c.events.at(-1).seq;
+  await c.request('session.stop', { sessionId: first.sessionId });
+
+  // The app still remembers lastSeq from the first LiveSession.
+  const again = await c.request('session.open', { sessionId: first.sessionId, afterSeq: lastSeq, epoch: first.epoch });
+  assert.notEqual(again.epoch, first.epoch);
+  assert.ok(Array.isArray(again.history), 'history is sent so the client can rebuild');
+  assert.equal(again.seq, 0);
+
+  // Same when the new session has already passed the old number: the epoch gives it away.
+  const third = await c.request('session.open', { sessionId: first.sessionId, afterSeq: 0, epoch: 'stale' });
+  assert.ok(Array.isArray(third.history));
+  c.ws.close();
+});
+
+test('the same epoch with a current afterSeq replays only what was missed', async () => {
+  const c = client(port, { authorization: `Bearer ${TOKEN}` });
+  await c.opened;
+  const opened = await c.request('session.open', {});
+  await c.request('user.message', { sessionId: opened.sessionId, text: 'hi' });
+  await c.waitFor(isResult);
+  const again = await c.request('session.open', { sessionId: opened.sessionId, afterSeq: 6, epoch: opened.epoch });
+  assert.equal(again.history, null);
+  assert.deepEqual(again.events.map((e) => e.seq), [7]);
+  c.ws.close();
+});
+
+test('the reaper closes a session left waiting for a permission answer', async () => {
+  const { own, c } = await separateBridge();
+  const { sessionId } = await c.request('session.open', {});
+  await c.request('user.message', { sessionId, text: 'please write' });
+  await c.waitFor((m) => m.event?.type === 'permission.request');
+  own.reap(Date.now() + 60 * 60 * 1000);
+  assert.ok(own.live.has(sessionId), 'kept while the app is watching');
+  c.ws.close();
+  await until(() => own.live.get(sessionId).subscribers.size === 0);
+  own.reap(Date.now() + 60 * 60 * 1000);
+  assert.ok(!own.live.has(sessionId));
+  await own.close();
+});
+
+test('the wake lock is held only while a session is live', async () => {
+  const { own, c, wake } = await separateBridge();
+  assert.deepEqual(wake, [false]);
+  const { sessionId } = await c.request('session.open', {});
+  assert.deepEqual(wake, [false, true]);
+  await c.request('session.stop', { sessionId });
+  assert.deepEqual(wake, [false, true, false]);
+  c.ws.close();
+  await own.close();
+});
+
+test('deleting a session deletes its attachments; old attachment folders are swept', async () => {
+  const { own, c, home } = await separateBridge();
+  const { sessionId } = await c.request('session.open', {});
+  await c.request('user.message', {
+    sessionId, text: 'see file', attachments: [{ kind: 'file', name: 'a.txt', data: Buffer.from('x').toString('base64') }],
+  });
+  await c.waitFor(isResult);
+  const dir = path.join(home, 'uploads', sessionId);
+  assert.ok(existsSync(dir));
+  await c.request('session.delete', { sessionId });
+  assert.ok(!existsSync(dir));
+
+  const old = path.join(home, 'uploads', randomUUID());
+  mkdirSync(old, { recursive: true });
+  writeFileSync(path.join(old, 'f'), 'x');
+  await own.sweepUploads(Date.now() + 10 * 24 * 60 * 60 * 1000);
+  assert.ok(existsSync(old), 'recent folders stay');
+  await own.sweepUploads(Date.now() + 31 * 24 * 60 * 60 * 1000);
+  assert.ok(!existsSync(old));
+  c.ws.close();
+  await own.close();
+});
+
+test('the app, bridge and lockfile versions match', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+  const pkg = JSON.parse(readFileSync(path.join(root, 'bridge', 'package.json'), 'utf8'));
+  const lock = JSON.parse(readFileSync(path.join(root, 'bridge', 'package-lock.json'), 'utf8'));
+  const gradle = readFileSync(path.join(root, 'app', 'build.gradle.kts'), 'utf8');
+  const versionName = /versionName\s*=\s*"([^"]+)"/.exec(gradle)?.[1];
+  assert.equal(pkg.version, BRIDGE_VERSION);
+  assert.equal(lock.version, BRIDGE_VERSION);
+  assert.equal(lock.packages[''].version, BRIDGE_VERSION);
+  assert.equal(versionName, BRIDGE_VERSION, 'versionName in app/build.gradle.kts');
 });

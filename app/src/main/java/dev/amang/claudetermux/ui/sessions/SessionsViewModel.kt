@@ -98,5 +98,6 @@ class SessionsViewModel(application: Application) : AndroidViewModel(application
     fun allowStorage(path: String): String? =
         TermuxLauncher.openStorageSetup(app, path, "${app.packageName}/${MainActivity::class.java.name}")
 
-    fun retryConnection() = bridge.retryNow()
+    /** Asks Termux to start the bridge if it is not answering, then reconnects. */
+    fun retryConnection() = app.wakeBridge(force = true)
 }

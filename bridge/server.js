@@ -1,7 +1,8 @@
 #!/usr/bin/env node
+import { execFile } from 'node:child_process';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, readdir } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,13 +10,22 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { LiveSession } from './session.js';
 
-export const BRIDGE_VERSION = '0.4.0';
+export const BRIDGE_VERSION = '0.5.0';
 export const PROTOCOL_VERSION = 1;
 
 const IDLE_SESSION_TTL_MS = 30 * 60 * 1000;
+const UPLOAD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_PAYLOAD_BYTES = 48 * 1024 * 1024;
 const ANDROID_SHARED_STORAGE = '/storage/emulated/0';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Termux's wake lock keeps Android from suspending it. Held only while a session is live, so an
+ * idle phone can sleep; the app restarts the bridge if Android stops it in the meantime.
+ */
+function termuxWakeLock(on) {
+  execFile(on ? 'termux-wake-lock' : 'termux-wake-unlock', { timeout: 15_000 }, () => {});
+}
 
 function tokensMatch(expected, given) {
   const a = Buffer.from(String(expected));
@@ -24,8 +34,9 @@ function tokensMatch(expected, given) {
 }
 
 /**
- * @param {{ token: string, home?: string, bridgeHome?: string, claudePath?: string, sharedStorage?: string | null, sdk: object }} config
- *   `sdk` is the Agent SDK module (injected so tests can fake it).
+ * @param {{ token: string, home?: string, bridgeHome?: string, claudePath?: string, sharedStorage?: string | null, sdk: object,
+ *   idleSessionTtlMs?: number, wakeLock?: ((on: boolean) => void) | null }} config
+ *   `sdk` is the Agent SDK module and `wakeLock` the wake lock switch (both injected so tests can fake them).
  */
 export function createBridge(config) {
   const { sdk, token } = config;
@@ -37,6 +48,10 @@ export function createBridge(config) {
   const sharedStorage = config.sharedStorage !== undefined
     ? config.sharedStorage
     : process.platform === 'android' ? ANDROID_SHARED_STORAGE : null;
+  const idleSessionTtlMs = config.idleSessionTtlMs ?? IDLE_SESSION_TTL_MS;
+  const wakeLock = config.wakeLock !== undefined
+    ? config.wakeLock
+    : process.platform === 'android' ? termuxWakeLock : null;
   const queryOptions = {
     ...(config.claudePath ? { pathToClaudeCodeExecutable: config.claudePath } : {}),
     stderr: (data) => process.stderr.write(`[claude] ${data}`),
@@ -45,6 +60,14 @@ export function createBridge(config) {
   /** @type {Map<string, LiveSession>} */
   const live = new Map();
   let statusCache = null;
+  let wakeLockHeld = null;
+
+  function updateWakeLock() {
+    const want = live.size > 0;
+    if (!wakeLock || want === wakeLockHeld) return;
+    wakeLockHeld = want;
+    wakeLock(want);
+  }
 
   function startSession({ id, cwd, model, mode, effort, resume }) {
     const session = new LiveSession({
@@ -54,9 +77,11 @@ export function createBridge(config) {
       uploadsDir,
       onClosed: (s) => {
         if (live.get(s.id) === s) live.delete(s.id);
+        updateWakeLock();
       },
     });
     live.set(id, session);
+    updateWakeLock();
     return session;
   }
 
@@ -128,7 +153,7 @@ export function createBridge(config) {
       return { sessions: rows };
     },
 
-    async 'session.open'({ sessionId, cwd, model, mode, effort, afterSeq = 0 }, client) {
+    async 'session.open'({ sessionId, cwd, model, mode, effort, afterSeq = 0, epoch }, client) {
       let session = sessionId ? live.get(sessionId) : null;
       if (!session) {
         if (sessionId && !UUID_RE.test(sessionId)) throw new Error('Invalid session id');
@@ -147,6 +172,9 @@ export function createBridge(config) {
         });
         session.history = history;
       }
+      // The client's numbers belong to an earlier LiveSession (the bridge restarted, or the session
+      // was closed and resumed): start it over from the transcript.
+      if (afterSeq > session.seq || (epoch && epoch !== session.epoch)) afterSeq = 0;
       let { gap, events } = session.replay(afterSeq);
       let resetHistory = afterSeq === 0;
       if (gap && session.state === 'idle') {
@@ -221,6 +249,9 @@ export function createBridge(config) {
     async 'session.delete'({ sessionId }) {
       live.get(sessionId)?.close();
       await sdk.deleteSession(sessionId);
+      if (UUID_RE.test(String(sessionId))) {
+        await rm(path.join(uploadsDir, sessionId), { recursive: true, force: true });
+      }
       return {};
     },
 
@@ -306,18 +337,45 @@ export function createBridge(config) {
     });
   });
 
-  const reaper = setInterval(() => {
-    const cutoff = Date.now() - IDLE_SESSION_TTL_MS;
-    for (const session of live.values()) {
-      if (session.state === 'idle' && session.subscribers.size === 0 && session.lastActivity < cutoff) {
+  /**
+   * Closes sessions nobody has looked at for a while. A session waiting for a permission answer
+   * counts too: otherwise one left unanswered keeps its Claude Code process forever.
+   */
+  function reap(now = Date.now()) {
+    const cutoff = now - idleSessionTtlMs;
+    for (const session of [...live.values()]) {
+      if (session.state !== 'running' && session.subscribers.size === 0 && session.lastActivity < cutoff) {
         session.close();
       }
     }
-  }, 60_000);
+  }
+
+  /** Deletes attachment folders that have not been written to for a month. */
+  async function sweepUploads(now = Date.now()) {
+    const entries = await readdir(uploadsDir, { withFileTypes: true }).catch(() => []);
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !UUID_RE.test(entry.name) || live.has(entry.name)) continue;
+      const dir = path.join(uploadsDir, entry.name);
+      const info = await stat(dir).catch(() => null);
+      if (info && now - info.mtimeMs > UPLOAD_RETENTION_MS) await rm(dir, { recursive: true, force: true });
+    }
+  }
+
+  const reaper = setInterval(reap, 60_000);
   reaper.unref();
+  const sweeper = setInterval(() => sweepUploads().catch(() => {}), 24 * 60 * 60 * 1000);
+  sweeper.unref();
+  sweepUploads().catch(() => {});
+  // A wake lock left behind by an earlier bridge (or an older start script) is released here.
+  if (wakeLock) {
+    wakeLockHeld = false;
+    wakeLock(false);
+  }
 
   return {
     live,
+    reap,
+    sweepUploads,
     listen(port = 0, host = '127.0.0.1') {
       return new Promise((resolve, reject) => {
         httpServer.once('error', reject);
@@ -326,6 +384,7 @@ export function createBridge(config) {
     },
     async close() {
       clearInterval(reaper);
+      clearInterval(sweeper);
       for (const session of [...live.values()]) session.close();
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => httpServer.close(resolve));

@@ -95,6 +95,8 @@ data class SequencedEvent(val seq: Long, val event: JsonObject)
 @Serializable
 data class SessionOpened(
     val sessionId: String,
+    /** Changes whenever the bridge starts a new process for the session, which restarts [seq] at 0. */
+    val epoch: String? = null,
     val cwd: String = "",
     val state: String = "idle",
     val model: String? = null,

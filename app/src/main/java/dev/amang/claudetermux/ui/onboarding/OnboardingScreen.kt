@@ -101,10 +101,10 @@ private val setupSteps = mapOf(
     "upgrade" to SetupStep("Updating Termux packages. This can take several minutes…", 0.04f, 0.16f),
     "packages" to SetupStep("Installing Node.js and tools…", 0.16f, 0.32f),
     "glibc" to SetupStep("Installing glibc…", 0.32f, 0.42f),
-    "claude" to SetupStep("Downloading Claude Code", 0.42f, 0.82f),
-    "unpack" to SetupStep("Unpacking Claude Code…", 0.82f, 0.86f),
-    "bridge" to SetupStep("Installing the bridge…", 0.86f, 0.96f),
-    "starting" to SetupStep("Starting the bridge…", 0.96f, 1f),
+    "bridge" to SetupStep("Installing the bridge…", 0.42f, 0.50f),
+    "claude" to SetupStep("Downloading Claude Code", 0.50f, 0.88f),
+    "unpack" to SetupStep("Unpacking Claude Code…", 0.88f, 0.94f),
+    "starting" to SetupStep("Starting the bridge…", 0.94f, 1f),
 )
 
 data class OnboardingUi(
@@ -428,9 +428,9 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onDone: () -> Unit) {
             }
             Text(
                 when {
-                    ui.bridgeOutdated -> "This app was updated. Tap Update so the part of it that runs in Termux matches; that takes about a minute and ends any running sessions."
+                    ui.bridgeOutdated -> "This app was updated. Tap Update so the part of it that runs in Termux matches. That takes about a minute (longer when it needs a newer Claude Code) and ends any running sessions."
                     ui.connected -> listOfNotNull("Installed", ui.status?.claudeCodeVersion?.let { "Claude Code $it" }).joinToString(" · ")
-                    else -> "The app has Termux install Node.js, Claude Code and a small bridge. It needs an internet connection and a few minutes; keep this screen open."
+                    else -> "The app has Termux install Node.js, Claude Code and a small bridge. It updates Termux's existing packages first, needs an internet connection and a few minutes; keep this screen open."
                 },
                 color = extra.muted,
                 fontSize = 14.sp,
