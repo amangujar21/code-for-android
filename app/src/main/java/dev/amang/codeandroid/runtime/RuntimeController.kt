@@ -336,7 +336,7 @@ class RuntimeController(private val app: App) {
             pidfile=/root/.code-bridge/bridge.pid
             if [ -f "${'$'}pidfile" ]; then
               old=${'$'}(cat "${'$'}pidfile")
-              if [ -n "${'$'}old" ] && [ "${'$'}old" != "${'$'}${'$'}" ] && tr '\0' ' ' < /proc/${'$'}old/cmdline 2>/dev/null | grep -q '^node .*server[.]js'; then
+              if [ -n "${'$'}old" ] && [ "${'$'}old" != "${'$'}${'$'}" ] && tr '\0' ' ' 2>/dev/null < /proc/${'$'}old/cmdline | grep -q '^node .*server[.]js'; then
                 kill "${'$'}old"; sleep 0.5
               fi
             fi
