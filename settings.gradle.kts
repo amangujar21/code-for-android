@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "claude-termux"
 include(":app")
+include(":spike")
