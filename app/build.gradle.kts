@@ -44,8 +44,8 @@ android {
         // everything in the Linux environment run. Fine for a sideloaded app; Play would not accept it.
         @Suppress("ExpiredTargetSdkVersion")
         targetSdk = 28
-        versionCode = 8
-        versionName = "0.7.0"
+        versionCode = 9
+        versionName = "0.7.1"
     }
 
     signingConfigs {

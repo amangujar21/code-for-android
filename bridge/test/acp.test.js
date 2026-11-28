@@ -137,6 +137,7 @@ test('sessions.list includes Antigravity sessions, which resume with their histo
   const old = sessions.find((s) => s.sessionId === 'acp-old-1');
   assert.equal(old.agent, 'antigravity');
   assert.equal(old.summary, 'Earlier chat');
+  assert.ok(!sessions.some((s) => s.sessionId === 'acp-signin'), 'the conversation sign-in leaves behind is hidden');
 
   const opened = await c.request('session.open', { sessionId: 'acp-old-1' });
   assert.equal(opened.agent, 'antigravity');

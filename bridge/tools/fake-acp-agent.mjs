@@ -56,7 +56,10 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     case 'session/new':
       return send({ id: msg.id, result: { sessionId: 'acp-new-1', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } } });
     case 'session/list':
-      return send({ id: msg.id, result: { sessions: [{ sessionId: 'acp-old-1', cwd: p.cwd ?? '/tmp', title: 'Earlier chat', updatedAt: '2026-11-01T10:00:00Z' }] } });
+      return send({ id: msg.id, result: { sessions: [
+        { sessionId: 'acp-old-1', cwd: p.cwd ?? '/tmp', title: 'Earlier chat', updatedAt: '2026-11-01T10:00:00Z' },
+        { sessionId: 'acp-signin', cwd: '/root', title: 'code-android sign-in check: reply OK', updatedAt: '2026-11-02T10:00:00Z' },
+      ] } });
     case 'session/load':
       update(p.sessionId, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'What is 2+2?' } });
       update(p.sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'It is 4.' } });

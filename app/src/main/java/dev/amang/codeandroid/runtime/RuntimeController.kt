@@ -84,6 +84,9 @@ class RuntimeController(private val app: App) {
 
     val antigravityInstalled: Boolean get() = runtime.installed && runtime.guestFile(AGY_BIN).exists()
 
+    /** Antigravity keeps its Google sign-in in a file (there is no keyring in the rootfs). */
+    val antigravitySignedIn: Boolean get() = runtime.guestFile(AGY_TOKEN).exists()
+
     /**
      * Installs the Antigravity CLI with Google's own installer (it puts agy in ~/.local/bin). The bridge
      * notices it without a restart. Progress is in [antigravityInstall].
@@ -287,7 +290,7 @@ class RuntimeController(private val app: App) {
             val process = try {
                 // Antigravity has no sign-in command and only asks for its code on a terminal, so a one-line
                 // prompt runs under script(1), which gives it one. Its Enter key is a carriage return.
-                val command = if (agent == Agents.ANTIGRAVITY) "script -qfec 'agy -p \"Reply with just: signed in\"' /dev/null"
+                val command = if (agent == Agents.ANTIGRAVITY) "script -qfec 'agy -p \"$AGY_SIGN_IN_PROMPT\"' /dev/null"
                 else "claude auth login"
                 runtime.start(command, CLAUDE_ENV)
             } catch (e: Exception) {
@@ -381,6 +384,10 @@ class RuntimeController(private val app: App) {
 
         /** Where Antigravity's installer puts the CLI. */
         const val AGY_BIN = "/root/.local/bin/agy"
+        private const val AGY_TOKEN = "/root/.gemini/antigravity-cli/antigravity-oauth-token"
+
+        /** Sign-in runs this prompt; the bridge hides the conversation it leaves (keep in step with acp.js). */
+        private const val AGY_SIGN_IN_PROMPT = "code-android sign-in check: reply OK"
         private val ANSI = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
         private val URL = Regex("https://\\S+")
 

@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws';
 import { AcpClient, AcpSession } from './acp.js';
 import { LiveSession } from './session.js';
 
-export const BRIDGE_VERSION = '0.7.0';
+export const BRIDGE_VERSION = '0.7.1';
 export const PROTOCOL_VERSION = 1;
 
 const IDLE_SESSION_TTL_MS = 30 * 60 * 1000;

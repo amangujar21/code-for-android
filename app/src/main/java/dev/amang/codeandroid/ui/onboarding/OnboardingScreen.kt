@@ -107,6 +107,7 @@ data class OnboardingUi(
     val signIn: SignInState = SignInState.Idle,
     val antigravityInstall: InstallState = InstallState.Idle,
     val antigravityInstalled: Boolean = false,
+    val antigravitySignedIn: Boolean = false,
     /** Null until settings have loaded. */
     val alreadyOnboarded: Boolean? = null,
     val connection: ConnectionState = ConnectionState.Idle,
@@ -139,7 +140,13 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     private val app = application as App
     private val runtime = app.runtime
 
-    private val _ui = MutableStateFlow(OnboardingUi(installed = runtime.installed, antigravityInstalled = runtime.antigravityInstalled))
+    private val _ui = MutableStateFlow(
+        OnboardingUi(
+            installed = runtime.installed,
+            antigravityInstalled = runtime.antigravityInstalled,
+            antigravitySignedIn = runtime.antigravitySignedIn,
+        ),
+    )
     val ui: StateFlow<OnboardingUi> = _ui
 
     init {
@@ -163,7 +170,12 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         }
         viewModelScope.launch {
             runtime.signIn.collect { state ->
-                _ui.update { it.copy(signIn = if (state.agent == Agents.ANTIGRAVITY) SignInState.Idle else state) }
+                _ui.update {
+                    it.copy(
+                        signIn = if (state.agent == Agents.ANTIGRAVITY) SignInState.Idle else state,
+                        antigravitySignedIn = runtime.antigravitySignedIn,
+                    )
+                }
             }
         }
         viewModelScope.launch {
@@ -174,7 +186,13 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun refresh() {
-        _ui.update { it.copy(installed = runtime.installed, antigravityInstalled = runtime.antigravityInstalled) }
+        _ui.update {
+            it.copy(
+                installed = runtime.installed,
+                antigravityInstalled = runtime.antigravityInstalled,
+                antigravitySignedIn = runtime.antigravitySignedIn,
+            )
+        }
         if (_ui.value.connected) checkAccount() else app.bridge.retryNow()
     }
 
@@ -311,7 +329,7 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onDone: () -> Unit) {
             }
         }
 
-        if (ui.installed && !ui.installing) Step(3, "Antigravity CLI (optional)", ui.antigravityInstalled) {
+        if (ui.installed && !ui.installing) Step(3, "Antigravity CLI (optional)", ui.antigravityInstalled && ui.antigravitySignedIn) {
             AntigravityStep(ui, viewModel, app)
         }
 
@@ -358,23 +376,27 @@ private fun AntigravityStep(ui: OnboardingUi, viewModel: OnboardingViewModel, ap
         InstallState.Idle -> Unit
     }
     Text(
-        if (ui.antigravityInstalled) {
-            "Installed. New sessions can use Antigravity instead of Claude. Sign in with your Google account once; " +
-                "sign in again if a session says it is not signed in."
+        if (ui.antigravityInstalled && ui.antigravitySignedIn) {
+            "Installed and signed in. Tap New session and choose Antigravity to use it."
+        } else if (ui.antigravityInstalled) {
+            "Installed. Sign in with your Google account to use it. Antigravity waits only 60 seconds for the code, " +
+                "so have the app ready to paste it."
         } else {
             "Google's coding agent, in the same chat screen. Downloads about 100 MB with Google's own installer."
         },
         color = extra.muted,
         fontSize = 14.sp,
     )
-    SignInProgress(app.runtime, Agents.ANTIGRAVITY, onSignedIn = {})
+    SignInProgress(app.runtime, Agents.ANTIGRAVITY, onSignedIn = viewModel::refresh)
     val busy = ui.antigravityInstall is InstallState.Running || app.runtime.signIn.value is SignInState.Waiting
     if (!ui.antigravityInstalled) {
         OutlinedButton(enabled = !busy, onClick = viewModel::installAntigravity) {
             Text(if (ui.antigravityInstall is InstallState.Failed) "Try again" else "Install Antigravity")
         }
     } else {
-        OutlinedButton(enabled = !busy, onClick = viewModel::signInAntigravity) { Text("Sign in with Google") }
+        OutlinedButton(enabled = !busy, onClick = viewModel::signInAntigravity) {
+            Text(if (ui.antigravitySignedIn) "Sign in again" else "Sign in with Google")
+        }
     }
 }
 
