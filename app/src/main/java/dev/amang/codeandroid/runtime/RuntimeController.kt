@@ -327,9 +327,23 @@ class RuntimeController(private val app: App) {
         private val ANSI = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
         private val URL = Regex("https://\\S+")
 
-        /** Stops a bridge an earlier app process left behind (it would hold the port), then runs it in the foreground. */
-        private const val BRIDGE_SCRIPT =
-            "pkill -f '[n]ode ${Runtime.BRIDGE_DIR}/server.js' 2>/dev/null; sleep 0.2; exec node ${Runtime.BRIDGE_DIR}/server.js"
+        /**
+         * Stops a bridge an earlier app process left behind (it would hold the port), then becomes the bridge.
+         * Goes by pid file: matching the command line (pkill -f) would also match this shell, whose own
+         * command line names server.js.
+         */
+        private const val BRIDGE_SCRIPT = """
+            pidfile=/root/.code-bridge/bridge.pid
+            if [ -f "${'$'}pidfile" ]; then
+              old=${'$'}(cat "${'$'}pidfile")
+              if [ -n "${'$'}old" ] && [ "${'$'}old" != "${'$'}${'$'}" ] && tr '\0' ' ' < /proc/${'$'}old/cmdline 2>/dev/null | grep -q '^node .*server[.]js'; then
+                kill "${'$'}old"; sleep 0.5
+              fi
+            fi
+            mkdir -p /root/.code-bridge
+            echo ${'$'}${'$'} > "${'$'}pidfile"
+            exec node ${Runtime.BRIDGE_DIR}/server.js
+        """
 
         /** For everything that runs Claude Code. */
         private val CLAUDE_ENV = mapOf(

@@ -88,6 +88,7 @@ class Settings(private val context: Context) {
 
     companion object {
         const val DEFAULT_HOST = "127.0.0.1"
-        const val DEFAULT_PORT = 8765
+        // Not 8765, which the Termux version of this app uses, so both can run on one phone.
+        const val DEFAULT_PORT = 8767
     }
 }
