@@ -113,7 +113,7 @@ class RuntimeController(private val app: App) {
         }
 
         // The setup script and the bridge bundle go where the guest can read them.
-        val payload = runtime.guestFile("/tmp/code-setup").apply { deleteRecursively(); mkdirs() }
+        val payload = runtime.guestFile("/tmp/code-setup").apply { deleteTree(); mkdirs() }
         for (name in listOf("setup-debian.sh", "bridge.tgz")) {
             app.assets.open(name).use { input -> File(payload, name).outputStream().use { input.copyTo(it) } }
         }
@@ -317,7 +317,7 @@ class RuntimeController(private val app: App) {
         scope.launch {
             lock.withLock {
                 stopBridgeProcess()
-                runtime.rootfs.deleteRecursively()
+                runtime.rootfs.deleteTree()
             }
         }
     }

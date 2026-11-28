@@ -50,7 +50,7 @@ class RootfsInstaller(private val log: (String) -> Unit, private val progress: (
         log("Debian $tag arm64 layer $digest (${size / 1_000_000} MB)")
 
         val partial = File(target.parentFile, "${target.name}.partial")
-        partial.deleteRecursively()
+        partial.deleteTree()
         partial.mkdirs()
 
         val sha = MessageDigest.getInstance("SHA-256")
@@ -66,11 +66,11 @@ class RootfsInstaller(private val log: (String) -> Unit, private val progress: (
         }
         val actual = "sha256:" + sha.digest().joinToString("") { "%02x".format(it) }
         if (actual != digest) {
-            partial.deleteRecursively()
+            partial.deleteTree()
             error("Checksum mismatch: expected $digest, got $actual")
         }
         log("Checksum OK")
-        target.deleteRecursively()
+        target.deleteTree()
         check(partial.renameTo(target)) { "Could not move the rootfs into place" }
     }
 

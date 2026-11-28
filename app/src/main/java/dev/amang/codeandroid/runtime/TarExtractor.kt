@@ -97,14 +97,8 @@ class TarExtractor(private val root: File) {
     }
 
     private fun removeExisting(file: File) {
-        runCatching { Os.lstat(file.path) }.onSuccess {
-            if (file.isDirectory && !isSymlink(file)) file.deleteRecursively() else file.delete()
-        }
+        file.deleteTree()
     }
-
-    private fun isSymlink(file: File) = runCatching {
-        (Os.lstat(file.path).st_mode and "170000".toInt(8)) == "120000".toInt(8)
-    }.getOrDefault(false)
 
     private fun ustarName(h: ByteArray): String {
         val name = cString(h, 0, 100)
