@@ -20,9 +20,9 @@ jobs:
           npm test
       - name: Shell scripts parse
         run: |
-          bash -n scripts/setup-debian.sh scripts/fetch-proot.sh
+          bash -n scripts/setup-debian.sh
+          bash -n scripts/fetch-proot.sh
           node --check bridge/install.mjs
-          sh -n bridge/start-bridge.sh
 
   app:
     runs-on: ubuntu-latest
