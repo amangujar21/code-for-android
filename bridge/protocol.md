@@ -13,17 +13,17 @@ A wrong token gets `{ok:false,error:"unauthorized"}` and close code 4401.
 
 | Type | Params | Notes |
 | --- | --- | --- |
-| `hello` | `token` | Bridge version, home directory |
+| `hello` | `token` | Bridge version, home directory, `agents: {claude, antigravity}` (Antigravity once its CLI is installed) |
 | `bridge.status` | `fresh?` | Account, models, commands, Claude Code version. Cached for a minute unless `fresh`, which asks a new Claude Code process. A signed-out account has `tokenSource: "none"` |
-| `sessions.list` | `dir?`, `limit?`, `offset?` | Rows carry `state` when the session is live |
-| `session.open` | `sessionId?`, `cwd?`, `model?`, `mode?`, `effort?`, `afterSeq?`, `epoch?` | Starts or resumes, subscribes, returns `epoch`, `history` (when `afterSeq` is 0, events were lost, or the client's numbers belong to another epoch) plus buffered `events` |
+| `sessions.list` | `dir?`, `limit?`, `offset?` | Claude's and Antigravity's sessions, newest first. Rows carry `agent` and, when the session is live, `state` |
+| `session.open` | `sessionId?`, `agent?`, `cwd?`, `model?`, `mode?`, `effort?`, `afterSeq?`, `epoch?` | Starts or resumes, subscribes, returns `agent`, `epoch`, `history` (when `afterSeq` is 0, events were lost, or the client's numbers belong to another epoch) plus buffered `events` |
 | `session.leave` / `session.stop` | `sessionId` | Unsubscribe / end the process |
 | `user.message` | `sessionId`, `text`, `attachments[]` | Attachment: `{kind:"image",mediaType,data}` or `{kind:"file",name,data}` (base64) |
 | `interrupt` | `sessionId` | |
 | `permission.response` | `sessionId`, `requestId`, `decision` | `allow`, `allow_always`, `deny` |
 | `set.model` / `set.mode` / `set.effort` | `sessionId`, value | Modes: `default`, `acceptEdits`, `plan`, `bypassPermissions` |
 | `context.usage` / `mcp.status` / `commands.list` | `sessionId` | |
-| `session.rename` / `session.delete` | `sessionId`, `title?` | |
+| `session.rename` / `session.delete` | `sessionId`, `title?` | Claude only |
 | `fs.list` / `fs.mkdir` | `path` | Folders only. `fs.list` also returns `storage: {path, accessible}` for the phone's own storage (null off Android); it is not accessible until Termux has the storage permission |
 
 ## Events
@@ -36,3 +36,13 @@ Events are numbered per session, starting again at 1 whenever the bridge starts 
 it; the `epoch` from `session.open` says which numbering a client is following. If the `epoch` sent
 back differs, or `afterSeq` is past the session's `seq`, the bridge treats `afterSeq` as 0. Streamed deltas are dropped from the replay buffer once the
 complete assistant message has arrived.
+
+## Antigravity sessions
+
+`session.open` with `agent: "antigravity"` (or the id of one) runs the session through `agy acp`
+(`acp.js`). A new session's id is the one Antigravity picks. Its updates arrive as the same `sdk`
+events as Claude's: `stream_event` deltas, `assistant` messages with `text`, `thinking` and `tool_use`
+blocks (tool names mapped to Claude's where they match: `Bash`, `Edit`, `Write`, `Read`, `Grep`,
+`WebFetch`), `user` messages with `tool_result`, and a `result` per turn. An authentication error is an
+`assistant` message with `error: "authentication_failed"`. `set.model`, `set.effort`, `context.usage`
+and `mcp.status` are not available; `set.mode` works for modes Antigravity has.

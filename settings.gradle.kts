@@ -15,4 +15,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "code-for-android"
 include(":app")
-include(":spike")
