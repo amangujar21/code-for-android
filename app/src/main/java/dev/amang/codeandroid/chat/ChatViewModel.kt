@@ -125,9 +125,14 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
                 put("agent", current.agent)
                 (requestedCwd ?: settings.lastCwd)?.let { if (current.sessionId == null) put("cwd", it) }
                 if (current.sessionId == null || current.chat.lastSeq == 0L) {
-                    settings.model?.let { put("model", it) }
-                    settings.effort?.let { put("effort", it) }
-                    put("mode", settings.mode)
+                    if (current.agent == "antigravity") {
+                        settings.antigravityModel?.let { put("model", it) }
+                        settings.antigravityEffort?.let { put("effort", it) }
+                    } else {
+                        settings.model?.let { put("model", it) }
+                        settings.effort?.let { put("effort", it) }
+                        put("mode", settings.mode)
+                    }
                 }
                 put("afterSeq", current.chat.lastSeq)
                 current.epoch?.let { put("epoch", it) }
@@ -149,9 +154,9 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
                     "waiting_permission" -> RunState.WaitingPermission
                     else -> RunState.Idle
                 },
-                model = opened.model ?: chat.model ?: settings.model,
+                model = opened.model ?: chat.model ?: settings.model.takeIf { opened.agent != "antigravity" },
                 mode = opened.mode,
-                effort = opened.effort ?: settings.effort,
+                effort = opened.effort ?: settings.effort.takeIf { opened.agent != "antigravity" },
             )
             allCommands = opened.commands
             _ui.update {
@@ -329,18 +334,23 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
 
     fun setModel(model: String) {
         sessionCall("set.model", "Could not switch model") { put("model", model) }
-        viewModelScope.launch { app.settings.setModel(model) }
+        viewModelScope.launch {
+            if (_ui.value.agent == "antigravity") app.settings.setAntigravityModel(model) else app.settings.setModel(model)
+        }
     }
 
     fun setEffort(effort: String?) {
         sessionCall("set.effort", "Could not change effort") { put("effort", effort) }
-        viewModelScope.launch { app.settings.setEffort(effort) }
+        viewModelScope.launch {
+            if (_ui.value.agent == "antigravity") app.settings.setAntigravityEffort(effort) else app.settings.setEffort(effort)
+        }
     }
 
     fun setMode(mode: String) {
         sessionCall("set.mode", "Could not change permission mode") { put("mode", mode) }
         // Bypass is deliberately not remembered: new sessions should never start with it.
-        if (mode != "bypassPermissions") viewModelScope.launch { app.settings.setMode(mode) }
+        // Antigravity's modes are its own; Claude's default is not changed by them.
+        if (mode != "bypassPermissions" && _ui.value.agent != "antigravity") viewModelScope.launch { app.settings.setMode(mode) }
     }
 
     fun rename(title: String) {

@@ -4,6 +4,10 @@
 import { createInterface } from 'node:readline';
 
 let nextId = 1000;
+const configOptions = [
+  { id: 'model', category: 'model', type: 'select', currentValue: 'neon', options: [{ value: 'neon', name: 'Gemini Neon' }, { value: 'flash', name: 'Gemini Flash' }] },
+  { id: 'thought_level', category: 'thought_level', type: 'select', currentValue: 'high', options: [{ value: 'low', name: 'Low' }, { value: 'high', name: 'High' }] },
+];
 const waiting = new Map();
 const send = (msg) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...msg })}\n`);
 const update = (sessionId, u) => send({ method: 'session/update', params: { sessionId, update: u } });
@@ -54,7 +58,23 @@ createInterface({ input: process.stdin }).on('line', async (line) => {
     case 'initialize':
       return send({ id: msg.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } }, authMethods: [] } });
     case 'session/new':
-      return send({ id: msg.id, result: { sessionId: 'acp-new-1', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } } });
+      return send({
+        id: msg.id,
+        result: {
+          sessionId: 'acp-new-1',
+          modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] },
+          models: { currentModelId: 'neon-high', availableModels: [{ modelId: 'neon-high', name: 'Neon (High)' }] },
+          configOptions,
+        },
+      });
+    case 'session/set_config_option': {
+      const option = configOptions.find((o) => o.id === p.configId);
+      if (!option || !option.options.some((o) => o.value === p.value)) {
+        return send({ id: msg.id, error: { code: -32602, message: `bad option ${p.configId}=${p.value}` } });
+      }
+      option.currentValue = p.value;
+      return send({ id: msg.id, result: { configOptions } });
+    }
     case 'session/list':
       return send({ id: msg.id, result: { sessions: [
         { sessionId: 'acp-old-1', cwd: p.cwd ?? '/tmp', title: 'Earlier chat', updatedAt: '2026-11-01T10:00:00Z' },

@@ -411,7 +411,7 @@ const APP_MODES = {
 export class AcpSession {
   agent = 'antigravity';
 
-  constructor({ id, cwd, resume, client, uploadsDir, onClosed, onState }) {
+  constructor({ id, cwd, resume, model, effort, client, uploadsDir, onClosed, onState }) {
     this.id = id;
     this.epoch = randomUUID();
     this.cwd = cwd;
@@ -432,6 +432,10 @@ export class AcpSession {
     this.onClosed = onClosed;
     this.onState = onState;
     this.availableModes = [];
+    /** Models in the app's ModelInfo shape; thinking levels are offered as effort levels. */
+    this.models = [];
+    this.configOptions = [];
+    this.requested = { model: model ?? null, effort: effort ?? null };
     this.translator = new AcpTranslator({ sessionId: id, sink: (m) => this.#onMessage(m), streaming: true });
     this.query = {
       getContextUsage: async () => {
@@ -456,18 +460,33 @@ export class AcpSession {
       this.history = history;
       this.translator.commands = loader.commands;
       this.#applyModes(result?.modes);
+      this.#applyModels(result);
     } else {
       const result = await this.client.request('session/new', { cwd: this.cwd, mcpServers: [] });
       // Antigravity picks the id; the bridge follows it.
       this.id = result.sessionId;
       this.translator.sessionId = this.id;
       this.#applyModes(result?.modes);
+      this.#applyModels(result);
+      // The model and thinking level last picked for Antigravity, when they still exist.
+      const { model, effort } = this.requested;
+      if (model && model !== this.model && this.models.some((m) => m.value === model)) await this.#setModel(model).catch(() => {});
+      if (effort && effort !== this.effort && this.#effortOption()?.options?.some((o) => o.value === effort)) {
+        await this.#setConfig(this.#effortOption().id, effort).catch(() => {});
+      }
     }
     this.client.sessions.set(this.id, {
       onUpdate: (u) => {
         this.lastActivity = Date.now();
         this.translator.update(u);
-        if (u.sessionUpdate === 'current_mode_update') this.#emitSettings();
+        if (u.sessionUpdate === 'current_mode_update') {
+          this.mode = this.#appMode(u.currentModeId);
+          this.#emitSettings();
+        }
+        if (u.sessionUpdate === 'config_option_update' || u.sessionUpdate === 'current_model_update') {
+          this.#applyModels(u);
+          this.#emitSettings();
+        }
       },
       onPermissionRequest: (params) => this.#askPermission(params),
       onAgentExit: (err) => {
@@ -475,6 +494,66 @@ export class AcpSession {
         this.close();
       },
     });
+  }
+
+  #modelOption() {
+    return this.configOptions.find((o) => o.category === 'model' || o.id === 'model');
+  }
+
+  #effortOption() {
+    return this.configOptions.find((o) => o.category === 'thought_level' || o.id === 'thought_level');
+  }
+
+  /**
+   * Reads models from a session/new or session/load result, or an update. Antigravity reports them twice:
+   * as config options (base model plus a separate thinking level) and as a flat list of model+level
+   * combinations. The config options match the app's model and effort pickers, so they win.
+   */
+  #applyModels(source) {
+    if (Array.isArray(source?.configOptions)) this.configOptions = source.configOptions;
+    const modelOption = this.#modelOption();
+    const effortOption = this.#effortOption();
+    if (modelOption?.options?.length) {
+      const levels = (effortOption?.options ?? []).map((o) => o.value);
+      this.models = modelOption.options.map((o) => ({
+        value: o.value,
+        displayName: o.name ?? o.value,
+        description: o.description ?? '',
+        supportedEffortLevels: levels,
+      }));
+      this.model = modelOption.currentValue ?? this.model;
+      this.effort = effortOption?.currentValue ?? this.effort;
+      this.flatModels = false;
+    } else if (source?.models?.availableModels?.length) {
+      this.models = source.models.availableModels.map((m) => ({
+        value: m.modelId, displayName: m.name ?? m.modelId, description: m.description ?? '', supportedEffortLevels: [],
+      }));
+      this.model = source.models.currentModelId ?? this.model;
+      this.flatModels = true;
+    } else if (source?.currentModelId) {
+      this.model = source.currentModelId;
+    }
+  }
+
+  async #setConfig(configId, value) {
+    const result = await this.client.request('session/set_config_option', { sessionId: this.id, configId, value });
+    if (Array.isArray(result?.configOptions)) this.#applyModels(result);
+    else {
+      const option = this.configOptions.find((o) => o.id === configId);
+      if (option) option.currentValue = value;
+      this.#applyModels({ configOptions: this.configOptions });
+    }
+  }
+
+  async #setModel(model) {
+    if (this.flatModels) {
+      await this.client.request('session/set_model', { sessionId: this.id, modelId: model });
+      this.model = model;
+    } else {
+      const option = this.#modelOption();
+      if (!option) throw new Error('Antigravity offers no models to choose from');
+      await this.#setConfig(option.id, model);
+    }
   }
 
   #applyModes(modes) {
@@ -628,8 +707,11 @@ export class AcpSession {
     this.client.notify('session/cancel', { sessionId: this.id });
   }
 
-  async setModel() {
-    throw new Error('Switching models is not available for Antigravity sessions yet');
+  async setModel(model) {
+    await this.ready;
+    if (!model) return; // "default": keep what Antigravity has
+    await this.#setModel(model);
+    this.#emitSettings();
   }
 
   async setMode(mode) {
@@ -641,8 +723,14 @@ export class AcpSession {
     this.#emitSettings();
   }
 
-  async setEffort() {
-    throw new Error('Effort is not available for Antigravity sessions yet');
+  async setEffort(effort) {
+    await this.ready;
+    const option = this.#effortOption();
+    if (!option) throw new Error('Antigravity offers no thinking levels for this model');
+    const value = effort ?? option.options?.find((o) => o.value === 'high')?.value ?? option.options?.[0]?.value;
+    if (!option.options?.some((o) => o.value === value)) throw new Error(`Antigravity has no "${effort}" thinking level`);
+    await this.#setConfig(option.id, value);
+    this.#emitSettings();
   }
 
   async info() {
@@ -658,7 +746,7 @@ export class AcpSession {
       effort: this.effort,
       seq: this.seq,
       commands: this.translator.commands,
-      models: [],
+      models: this.models,
       account: {},
       claudeCodeVersion: null,
       pendingPermissions: this.events

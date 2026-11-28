@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws';
 import { AcpClient, AcpSession } from './acp.js';
 import { LiveSession } from './session.js';
 
-export const BRIDGE_VERSION = '0.7.1';
+export const BRIDGE_VERSION = '0.7.2';
 export const PROTOCOL_VERSION = 1;
 
 const IDLE_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -100,10 +100,10 @@ export function createBridge(config) {
     return session;
   }
 
-  async function startAcpSession({ id, cwd, resume }) {
+  async function startAcpSession({ id, cwd, resume, model, effort }) {
     const session = new AcpSession({
       id: id ?? randomUUID(),
-      cwd, resume,
+      cwd, resume, model, effort,
       client: acp(),
       uploadsDir,
       onClosed: (s) => {
@@ -204,7 +204,7 @@ export function createBridge(config) {
       if (!session && (agent === 'antigravity' || (sessionId && acpIds.has(sessionId)))) {
         const resolvedCwd = cwd || home;
         if (!existsSync(resolvedCwd)) throw new Error(`Folder does not exist: ${resolvedCwd}`);
-        session = await startAcpSession({ id: sessionId, cwd: resolvedCwd, resume: Boolean(sessionId) });
+        session = await startAcpSession({ id: sessionId, cwd: resolvedCwd, resume: Boolean(sessionId), model, effort });
       }
       if (!session) {
         if (sessionId && !UUID_RE.test(sessionId)) throw new Error('Invalid session id');

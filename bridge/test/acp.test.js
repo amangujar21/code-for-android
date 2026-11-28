@@ -90,6 +90,10 @@ test('an Antigravity turn arrives as Agent SDK messages, with its permission req
   assert.equal(opened.sessionId, 'acp-new-1', 'the session takes the id Antigravity chose');
   assert.equal(opened.agent, 'antigravity');
   assert.equal(opened.mode, 'default');
+  assert.deepEqual(opened.models.map((m) => [m.value, m.displayName, m.supportedEffortLevels]),
+    [['neon', 'Gemini Neon', ['low', 'high']], ['flash', 'Gemini Flash', ['low', 'high']]]);
+  assert.equal(opened.model, 'neon');
+  assert.equal(opened.effort, 'high');
 
   await c.request('user.message', { sessionId: opened.sessionId, text: 'what machine is this?' });
   const ask = await c.waitFor((m) => m.event?.type === 'permission.request');
@@ -112,6 +116,13 @@ test('an Antigravity turn arrives as Agent SDK messages, with its permission req
   assert.deepEqual(toolResult, { type: 'tool_result', tool_use_id: 'call-1', content: 'aarch64', is_error: false });
   assert.equal(sdkMessages(c, 'result')[0].subtype, 'success');
   await c.waitFor((m) => m.event?.type === 'state' && m.event.state === 'idle');
+
+  // Models and thinking levels go through Antigravity's config options.
+  await c.request('set.model', { sessionId: opened.sessionId, model: 'flash' });
+  await c.request('set.effort', { sessionId: opened.sessionId, effort: 'low' });
+  const settled = await c.waitFor((m) => m.event?.type === 'state' && m.event.model === 'flash' && m.event.effort === 'low');
+  assert.ok(settled);
+  await assert.rejects(c.request('set.effort', { sessionId: opened.sessionId, effort: 'max' }), /no "max" thinking level/);
 
   // Modes map to Antigravity's own ids; ones it lacks are refused.
   await c.request('set.mode', { sessionId: opened.sessionId, mode: 'plan' });

@@ -22,6 +22,9 @@ data class SettingsSnapshot(
     val effort: String?,
     val mode: String,
     val lastCwd: String?,
+    /** Antigravity's model and thinking level are remembered apart from Claude's, which they would break. */
+    val antigravityModel: String?,
+    val antigravityEffort: String?,
     val autoSpeak: Boolean,
 )
 
@@ -35,6 +38,8 @@ class Settings(private val context: Context) {
         val effort = stringPreferencesKey("effort")
         val mode = stringPreferencesKey("mode")
         val lastCwd = stringPreferencesKey("last_cwd")
+        val antigravityModel = stringPreferencesKey("antigravity_model")
+        val antigravityEffort = stringPreferencesKey("antigravity_effort")
         val autoSpeak = booleanPreferencesKey("auto_speak")
     }
 
@@ -48,6 +53,8 @@ class Settings(private val context: Context) {
             effort = p[Keys.effort],
             mode = p[Keys.mode] ?: "default",
             lastCwd = p[Keys.lastCwd],
+            antigravityModel = p[Keys.antigravityModel],
+            antigravityEffort = p[Keys.antigravityEffort],
             autoSpeak = p[Keys.autoSpeak] ?: false,
         )
     }
@@ -81,6 +88,14 @@ class Settings(private val context: Context) {
     }
 
     suspend fun setMode(mode: String) = context.dataStore.edit { it[Keys.mode] = mode }
+
+    suspend fun setAntigravityModel(model: String?) = context.dataStore.edit {
+        if (model == null) it.remove(Keys.antigravityModel) else it[Keys.antigravityModel] = model
+    }
+
+    suspend fun setAntigravityEffort(effort: String?) = context.dataStore.edit {
+        if (effort == null) it.remove(Keys.antigravityEffort) else it[Keys.antigravityEffort] = effort
+    }
 
     suspend fun setLastCwd(cwd: String) = context.dataStore.edit { it[Keys.lastCwd] = cwd }
 
