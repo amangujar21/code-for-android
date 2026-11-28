@@ -1,0 +1,64 @@
+#!/bin/bash
+# Installs everything the app needs inside its Debian rootfs. The app runs it through proot (as fake root)
+# with the bridge bundle beside it in /tmp/code-setup, and reads "@@progress <step> [percent]" lines from
+# its output for the progress bar. Safe to re-run.
+#
+#   setup-debian.sh full     apt packages, the bridge and Claude Code
+#   setup-debian.sh bridge   only the bridge, plus Claude Code when the new bridge needs another version
+set -euo pipefail
+
+MODE="${1:-full}"
+PAYLOAD=/tmp/code-setup
+BRIDGE_HOME=/opt/code-bridge
+CLAUDE_DIR=/opt/claude
+
+progress() { echo "@@progress $*"; }
+die() { echo "Setup failed: $*" >&2; exit 1; }
+
+[ "$(uname -m)" = aarch64 ] || die "only 64-bit ARM phones are supported (found $(uname -m))"
+[ -f "$PAYLOAD/bridge.tgz" ] || die "the bridge bundle is missing from $PAYLOAD"
+
+if [ "$MODE" = full ] || ! command -v node >/dev/null 2>&1; then
+  progress packages
+  echo "Installing Node.js and tools"
+  apt-get update
+  apt-get install -y --no-install-recommends ca-certificates curl git ripgrep nodejs procps less
+fi
+
+progress bridge
+echo "Installing the bridge"
+rm -rf "$BRIDGE_HOME/app.new"
+mkdir -p "$BRIDGE_HOME/app.new"
+tar -xzf "$PAYLOAD/bridge.tgz" -C "$BRIDGE_HOME/app.new"
+node "$BRIDGE_HOME/app.new/install.mjs" deps "$BRIDGE_HOME/app.new"
+
+# Each Agent SDK release is built against one Claude Code version; another may not speak its protocol.
+CLAUDE_VERSION="$(node -p 'require("/opt/code-bridge/app.new/node_modules/@anthropic-ai/claude-agent-sdk/package.json").claudeCodeVersion')"
+[ -n "$CLAUDE_VERSION" ] && [ "$CLAUDE_VERSION" != undefined ] || die "the Agent SDK does not say which Claude Code it needs"
+if [ "$(cat "$CLAUDE_DIR/version" 2>/dev/null || true)" != "$CLAUDE_VERSION" ] || [ ! -x "$CLAUDE_DIR/claude" ]; then
+  progress claude 0
+  node "$BRIDGE_HOME/app.new/install.mjs" claude "$CLAUDE_VERSION" "$CLAUDE_DIR"
+else
+  echo "Claude Code $CLAUDE_VERSION is already installed"
+fi
+ln -sf "$CLAUDE_DIR/claude" /usr/local/bin/claude
+
+rm -rf "$BRIDGE_HOME/app.old"
+[ -d "$BRIDGE_HOME/app" ] && mv "$BRIDGE_HOME/app" "$BRIDGE_HOME/app.old"
+mv "$BRIDGE_HOME/app.new" "$BRIDGE_HOME/app"
+rm -rf "$BRIDGE_HOME/app.old"
+
+# Bundled skills and agents. Same-named files are replaced, so updates reach the phone; others are left alone.
+echo "Installing the bundled skills"
+mkdir -p /root/.claude/skills /root/.claude/agents
+cp -R "$BRIDGE_HOME/app/claude/skills/." /root/.claude/skills/
+cp -R "$BRIDGE_HOME/app/claude/agents/." /root/.claude/agents/
+
+# Files in phone storage belong to another Android user id, which git otherwise refuses to work in.
+git config --global --get-all safe.directory | grep -qx '\*' || git config --global --add safe.directory '*'
+
+# Written last: the app treats a matching version as "nothing to update".
+node -p 'require("/opt/code-bridge/app/package.json").version' > "$BRIDGE_HOME/version"
+rm -rf "$PAYLOAD"
+progress done
+echo "Setup finished: bridge $(cat "$BRIDGE_HOME/version"), Claude Code $CLAUDE_VERSION"

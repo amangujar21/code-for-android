@@ -12,12 +12,13 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 
-// The Termux-side bridge ships inside the APK so the app and bridge versions always match.
+// The bridge ships inside the APK so the app and bridge versions always match. Setup unpacks it into the
+// app's Debian rootfs, together with setup-debian.sh, which installs it there.
 val bridgeAssetsDir = layout.buildDirectory.dir("generated/bridgeAssets")
 
 val packBridge = tasks.register<Tar>("packBridge") {
     from(rootProject.file("bridge")) {
-        include("server.js", "session.js", "package.json", "package-lock.json", "start-bridge.sh", "claude/**")
+        include("server.js", "session.js", "install.mjs", "package.json", "package-lock.json", "claude/**")
     }
     archiveFileName.set("bridge.tgz")
     compression = Compression.GZIP
@@ -28,20 +29,23 @@ val packBridge = tasks.register<Tar>("packBridge") {
 
 val bridgeAssets = tasks.register<Copy>("bridgeAssets") {
     dependsOn(packBridge)
-    from(rootProject.file("scripts/setup-termux.sh"))
+    from(rootProject.file("scripts/setup-debian.sh"))
     into(bridgeAssetsDir)
 }
 
 android {
-    namespace = "dev.amang.claudetermux"
+    namespace = "dev.amang.codeandroid"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "dev.amang.claudetermux"
+        applicationId = "dev.amang.codeandroid"
         minSdk = 26
-        targetSdk = 36
-        versionCode = 6
-        versionName = "0.5.0"
+        // 28 is the last target that may exec() files from the app's own storage, which is how proot and
+        // everything in the Linux environment run. Fine for a sideloaded app; Play would not accept it.
+        @Suppress("ExpiredTargetSdkVersion")
+        targetSdk = 28
+        versionCode = 7
+        versionName = "0.6.0"
     }
 
     signingConfigs {
@@ -74,6 +78,9 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    lint {
+        disable += listOf("ExpiredTargetSdkVersion", "OldTargetApi")
     }
     sourceSets["main"].assets.srcDir(bridgeAssetsDir)
     packaging {

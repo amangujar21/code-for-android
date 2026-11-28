@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-import { execFile } from 'node:child_process';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
@@ -10,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { LiveSession } from './session.js';
 
-export const BRIDGE_VERSION = '0.5.0';
+export const BRIDGE_VERSION = '0.6.0';
 export const PROTOCOL_VERSION = 1;
 
 const IDLE_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -20,12 +19,15 @@ const ANDROID_SHARED_STORAGE = '/storage/emulated/0';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Termux's wake lock keeps Android from suspending it. Held only while a session is live, so an
- * idle phone can sleep; the app restarts the bridge if Android stops it in the meantime.
+ * Inside the Android app the bridge runs as the app's child, and the app holds the wake lock. It reads
+ * these lines from the bridge's output, so the phone stays awake only while a session is live.
  */
-function termuxWakeLock(on) {
-  execFile(on ? 'termux-wake-lock' : 'termux-wake-unlock', { timeout: 15_000 }, () => {});
+function appWakeLock(on) {
+  process.stdout.write(`@@wakelock ${on ? 'on' : 'off'}\n`);
 }
+
+/** Set by the Android app, which starts the bridge inside its Debian rootfs. */
+const IN_ANDROID_APP = Boolean(process.env.CODE_ANDROID);
 
 function tokensMatch(expected, given) {
   const a = Buffer.from(String(expected));
@@ -44,14 +46,14 @@ export function createBridge(config) {
   const home = config.home ?? os.homedir();
   const bridgeHome = config.bridgeHome ?? path.join(home, '.claude-bridge');
   const uploadsDir = path.join(bridgeHome, 'uploads');
-  // The phone's own storage. Termux can only read it once the user has granted it the storage permission.
+  // The phone's own storage. The app can only read it once the user has granted it the storage permission.
   const sharedStorage = config.sharedStorage !== undefined
     ? config.sharedStorage
-    : process.platform === 'android' ? ANDROID_SHARED_STORAGE : null;
+    : IN_ANDROID_APP ? ANDROID_SHARED_STORAGE : null;
   const idleSessionTtlMs = config.idleSessionTtlMs ?? IDLE_SESSION_TTL_MS;
   const wakeLock = config.wakeLock !== undefined
     ? config.wakeLock
-    : process.platform === 'android' ? termuxWakeLock : null;
+    : IN_ANDROID_APP ? appWakeLock : null;
   const queryOptions = {
     ...(config.claudePath ? { pathToClaudeCodeExecutable: config.claudePath } : {}),
     stderr: (data) => process.stderr.write(`[claude] ${data}`),
@@ -413,7 +415,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.ar
   const sdk = await import('@anthropic-ai/claude-agent-sdk');
   const bridge = createBridge({ ...config, sdk });
   const port = await bridge.listen(config.port);
-  console.log(`claude-termux-bridge ${BRIDGE_VERSION} listening on 127.0.0.1:${port}`);
+  console.log(`code-android-bridge ${BRIDGE_VERSION} listening on 127.0.0.1:${port}`);
   const shutdown = () => bridge.close().finally(() => process.exit(0));
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

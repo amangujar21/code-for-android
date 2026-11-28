@@ -13,6 +13,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "claude-termux"
+rootProject.name = "code-for-android"
 include(":app")
 include(":spike")

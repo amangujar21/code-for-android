@@ -18,11 +18,9 @@ node_modules/
 
 # Generated at build time from bridge/ and scripts/
 app/src/main/assets/bridge.tgz
-app/src/main/assets/setup-termux.sh
+app/src/main/assets/setup-debian.sh
 
 .DS_Store
 Thumbs.db
 *.stackdump
 
-# Spike runtime binaries, fetched by spike/tools/fetch-runtime.sh
-spike/src/main/assets/runtime/

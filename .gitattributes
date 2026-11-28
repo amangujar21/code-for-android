@@ -5,3 +5,5 @@ gradlew text eol=lf
 *.bat text eol=crlf
 *.png binary
 *.jar binary
+app/src/main/assets/runtime/** binary
+*.mjs text eol=lf
