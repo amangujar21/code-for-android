@@ -69,8 +69,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun chatRoute(sessionId: String?, cwd: String?, title: String?) =
-    "chat/${sessionId ?: "new"}?cwd=${Uri.encode(cwd.orEmpty())}&title=${Uri.encode(title.orEmpty())}"
+private fun chatRoute(sessionId: String?, cwd: String?, title: String?, agent: String? = null) =
+    "chat/${Uri.encode(sessionId ?: "new")}?cwd=${Uri.encode(cwd.orEmpty())}&title=${Uri.encode(title.orEmpty())}" +
+        "&agent=${Uri.encode(agent.orEmpty())}"
 
 @Composable
 private fun AppNavigation(nav: NavHostController, start: String) {
@@ -85,24 +86,25 @@ private fun AppNavigation(nav: NavHostController, start: String) {
         composable("sessions") {
             SessionsScreen(
                 viewModel = viewModel(),
-                onOpen = { nav.navigate(chatRoute(it.sessionId, it.cwd, it.title)) },
-                onNew = { cwd -> nav.navigate(chatRoute(null, cwd, null)) },
+                onOpen = { nav.navigate(chatRoute(it.sessionId, it.cwd, it.title, it.agent)) },
+                onNew = { cwd, agent -> nav.navigate(chatRoute(null, cwd, null, agent)) },
                 onSettings = { nav.navigate("onboarding") },
             )
         }
         composable(
-            "chat/{sessionId}?cwd={cwd}&title={title}",
+            "chat/{sessionId}?cwd={cwd}&title={title}&agent={agent}",
             arguments = listOf(
                 navArgument("sessionId") { type = NavType.StringType },
                 navArgument("cwd") { type = NavType.StringType; defaultValue = "" },
                 navArgument("title") { type = NavType.StringType; defaultValue = "" },
+                navArgument("agent") { type = NavType.StringType; defaultValue = "" },
             ),
         ) {
             ChatScreen(
                 viewModel = viewModel(),
                 onBack = { if (!nav.popBackStack()) nav.navigate("sessions") },
-                onNewSession = { cwd ->
-                    nav.navigate(chatRoute(null, cwd, null)) {
+                onNewSession = { cwd, agent ->
+                    nav.navigate(chatRoute(null, cwd, null, agent)) {
                         popUpTo("sessions")
                     }
                 },

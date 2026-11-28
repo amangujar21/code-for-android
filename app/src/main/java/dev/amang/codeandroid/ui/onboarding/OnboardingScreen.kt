@@ -58,6 +58,7 @@ import dev.amang.codeandroid.App
 import dev.amang.codeandroid.bridge.BridgeStatus
 import dev.amang.codeandroid.bridge.ConnectionState
 import dev.amang.codeandroid.data.Settings
+import dev.amang.codeandroid.runtime.Agents
 import dev.amang.codeandroid.runtime.InstallState
 import dev.amang.codeandroid.runtime.SignInState
 import dev.amang.codeandroid.ui.theme.extraColors
@@ -102,7 +103,10 @@ internal fun describe(state: InstallState.Running): Pair<String, Float?> {
 data class OnboardingUi(
     val install: InstallState = InstallState.Idle,
     val installed: Boolean = false,
+    /** Claude's sign-in; Antigravity's is shown by its own step. */
     val signIn: SignInState = SignInState.Idle,
+    val antigravityInstall: InstallState = InstallState.Idle,
+    val antigravityInstalled: Boolean = false,
     /** Null until settings have loaded. */
     val alreadyOnboarded: Boolean? = null,
     val connection: ConnectionState = ConnectionState.Idle,
@@ -135,7 +139,7 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
     private val app = application as App
     private val runtime = app.runtime
 
-    private val _ui = MutableStateFlow(OnboardingUi(installed = runtime.installed))
+    private val _ui = MutableStateFlow(OnboardingUi(installed = runtime.installed, antigravityInstalled = runtime.antigravityInstalled))
     val ui: StateFlow<OnboardingUi> = _ui
 
     init {
@@ -158,12 +162,19 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
         viewModelScope.launch {
-            runtime.signIn.collect { state -> _ui.update { it.copy(signIn = state) } }
+            runtime.signIn.collect { state ->
+                _ui.update { it.copy(signIn = if (state.agent == Agents.ANTIGRAVITY) SignInState.Idle else state) }
+            }
+        }
+        viewModelScope.launch {
+            runtime.antigravityInstall.collect { state ->
+                _ui.update { it.copy(antigravityInstall = state, antigravityInstalled = runtime.antigravityInstalled) }
+            }
         }
     }
 
     fun refresh() {
-        _ui.update { it.copy(installed = runtime.installed) }
+        _ui.update { it.copy(installed = runtime.installed, antigravityInstalled = runtime.antigravityInstalled) }
         if (_ui.value.connected) checkAccount() else app.bridge.retryNow()
     }
 
@@ -184,7 +195,11 @@ class OnboardingViewModel(application: Application) : AndroidViewModel(applicati
         runtime.startInstall(update)
     }
 
-    fun signIn() = runtime.startSignIn()
+    fun signIn() = runtime.startSignIn(Agents.CLAUDE)
+
+    fun installAntigravity() = runtime.installAntigravity()
+
+    fun signInAntigravity() = runtime.startSignIn(Agents.ANTIGRAVITY)
 
     fun restartBridge() {
         runtime.startBridge(restart = true)
@@ -290,10 +305,14 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onDone: () -> Unit) {
                 color = extra.muted,
                 fontSize = 14.sp,
             )
-            SignInProgress(app.runtime, onSignedIn = viewModel::checkAccount)
+            SignInProgress(app.runtime, Agents.CLAUDE, onSignedIn = viewModel::checkAccount)
             if (ui.connected && !ui.signedIn && ui.signIn !is SignInState.Waiting) {
                 TextButton(onClick = viewModel::checkAccount) { Text("Check again") }
             }
+        }
+
+        if (ui.installed && !ui.installing) Step(3, "Antigravity CLI (optional)", ui.antigravityInstalled) {
+            AntigravityStep(ui, viewModel, app)
         }
 
         ConnectionLine(ui)
@@ -320,6 +339,42 @@ fun OnboardingScreen(viewModel: OnboardingViewModel, onDone: () -> Unit) {
         TextButton(onClick = { advanced = !advanced }) { Text(if (advanced) "Hide advanced" else "Advanced") }
         if (advanced) Advanced(ui, viewModel)
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun AntigravityStep(ui: OnboardingUi, viewModel: OnboardingViewModel, app: App) {
+    val extra = extraColors
+    when (val install = ui.antigravityInstall) {
+        is InstallState.Running -> {
+            Text("Installing Antigravity CLI…", fontSize = 14.sp)
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (install.log.isNotEmpty()) CodeBox(install.log)
+        }
+        is InstallState.Failed -> {
+            Text("Antigravity did not install:", color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+            CodeBox(install.detail)
+        }
+        InstallState.Idle -> Unit
+    }
+    Text(
+        if (ui.antigravityInstalled) {
+            "Installed. New sessions can use Antigravity instead of Claude. Sign in with your Google account once; " +
+                "sign in again if a session says it is not signed in."
+        } else {
+            "Google's coding agent, in the same chat screen. Downloads about 100 MB with Google's own installer."
+        },
+        color = extra.muted,
+        fontSize = 14.sp,
+    )
+    SignInProgress(app.runtime, Agents.ANTIGRAVITY, onSignedIn = {})
+    val busy = ui.antigravityInstall is InstallState.Running || app.runtime.signIn.value is SignInState.Waiting
+    if (!ui.antigravityInstalled) {
+        OutlinedButton(enabled = !busy, onClick = viewModel::installAntigravity) {
+            Text(if (ui.antigravityInstall is InstallState.Failed) "Try again" else "Install Antigravity")
+        }
+    } else {
+        OutlinedButton(enabled = !busy, onClick = viewModel::signInAntigravity) { Text("Sign in with Google") }
     }
 }
 
@@ -399,6 +454,9 @@ private fun Advanced(ui: OnboardingUi, viewModel: OnboardingViewModel) {
             OutlinedButton(enabled = ui.installed && !ui.installing, onClick = viewModel::restartBridge) { Text("Restart") }
             OutlinedButton(onClick = { log = viewModel.readLog("bridge.log") }) { Text("Bridge log") }
             OutlinedButton(onClick = { log = viewModel.readLog("setup.log") }) { Text("Setup log") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { log = viewModel.readLog("antigravity.log") }) { Text("Antigravity log") }
         }
         log?.let { CodeBox(it.ifEmpty { "(empty)" }) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

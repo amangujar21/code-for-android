@@ -43,6 +43,8 @@ data class PendingAttachment(val uri: Uri, val name: String, val mimeType: Strin
 
 data class ChatUi(
     val sessionId: String? = null,
+    /** "claude" or "antigravity". */
+    val agent: String = "claude",
     /** The bridge's epoch for the session; event numbers are only comparable within one. */
     val epoch: String? = null,
     val title: String = "New session",
@@ -67,7 +69,7 @@ sealed interface ChatEffect {
     data object ShowMcpSheet : ChatEffect
     data object ShowRename : ChatEffect
     data object GoToSessions : ChatEffect
-    data class NewSession(val cwd: String) : ChatEffect
+    data class NewSession(val cwd: String, val agent: String) : ChatEffect
     data class Toast(val message: String) : ChatEffect
 }
 
@@ -77,7 +79,13 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
     private val requestedSessionId: String? = saved.get<String>("sessionId")?.takeIf { it != "new" }
     private val requestedCwd: String? = saved.get<String>("cwd")?.takeIf { it.isNotEmpty() }
 
-    private val _ui = MutableStateFlow(ChatUi(sessionId = requestedSessionId, title = saved.get<String>("title").orEmpty().ifEmpty { "New session" }))
+    private val _ui = MutableStateFlow(
+        ChatUi(
+            sessionId = requestedSessionId,
+            agent = saved.get<String>("agent")?.takeIf { it.isNotEmpty() } ?: "claude",
+            title = saved.get<String>("title").orEmpty().ifEmpty { "New session" },
+        ),
+    )
     val ui: StateFlow<ChatUi> = _ui
 
     private val _effects = Channel<ChatEffect>(Channel.BUFFERED)
@@ -113,6 +121,8 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
             val current = _ui.value
             val opened = bridge.request("session.open", SessionOpened.serializer(), timeoutMs = 90_000) {
                 current.sessionId?.let { put("sessionId", it) }
+                // Antigravity sessions only resume as such if the bridge is told; it may have restarted since.
+                put("agent", current.agent)
                 (requestedCwd ?: settings.lastCwd)?.let { if (current.sessionId == null) put("cwd", it) }
                 if (current.sessionId == null || current.chat.lastSeq == 0L) {
                     settings.model?.let { put("model", it) }
@@ -147,6 +157,7 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
             _ui.update {
                 it.copy(
                     sessionId = opened.sessionId,
+                    agent = opened.agent,
                     epoch = opened.epoch,
                     cwd = opened.cwd,
                     chat = chat,
@@ -234,7 +245,7 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
             "context" -> ChatEffect.ShowContextSheet
             "mcp" -> ChatEffect.ShowMcpSheet
             "resume", "sessions", "exit", "quit" -> ChatEffect.GoToSessions
-            "clear", "new" -> ChatEffect.NewSession(_ui.value.cwd)
+            "clear", "new" -> ChatEffect.NewSession(_ui.value.cwd, _ui.value.agent)
             "rename" -> if (argument.isEmpty()) ChatEffect.ShowRename else {
                 rename(argument)
                 return true
@@ -306,7 +317,7 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
      * Starts Claude's sign-in in the browser; ChatScreen shows its progress. Claude Code rereads its
      * credentials for every turn, so the open session works again without a restart.
      */
-    fun signIn() = app.runtime.startSignIn()
+    fun signIn() = app.runtime.startSignIn(_ui.value.agent)
 
     fun stop() = sessionCall("interrupt", "Could not stop")
 

@@ -23,10 +23,15 @@ data class Hello(
     val protocolVersion: Int = 0,
     val home: String = "",
     val platform: String = "",
+    val agents: AvailableAgents = AvailableAgents(),
 ) {
     /** True after an app update, until the bridge in the Linux environment has been replaced with the one this app ships. */
     val outdated: Boolean get() = bridgeVersion.isNotEmpty() && bridgeVersion != BuildConfig.VERSION_NAME
 }
+
+/** Which agents the bridge can run; Antigravity only once its CLI is installed. */
+@Serializable
+data class AvailableAgents(val claude: Boolean = true, val antigravity: Boolean = false)
 
 @Serializable
 data class SlashCommand(
@@ -82,6 +87,8 @@ data class SessionRow(
     val cwd: String? = null,
     /** Non-null while the bridge is keeping this session's process alive. */
     val state: String? = null,
+    /** "claude" or "antigravity". */
+    val agent: String = "claude",
 ) {
     val title: String get() = customTitle?.takeIf { it.isNotBlank() } ?: summary.ifBlank { "Untitled" }
 }
@@ -95,6 +102,7 @@ data class SequencedEvent(val seq: Long, val event: JsonObject)
 @Serializable
 data class SessionOpened(
     val sessionId: String,
+    val agent: String = "claude",
     /** Changes whenever the bridge starts a new process for the session, which restarts [seq] at 0. */
     val epoch: String? = null,
     val cwd: String = "",

@@ -80,7 +80,7 @@ private enum class Sheet { Model, Mode, Context, Mcp, Attach, Rename }
 fun ChatScreen(
     viewModel: ChatViewModel,
     onBack: () -> Unit,
-    onNewSession: (cwd: String) -> Unit,
+    onNewSession: (cwd: String, agent: String) -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -99,7 +99,7 @@ fun ChatScreen(
                 ChatEffect.ShowMcpSheet -> sheet = Sheet.Mcp
                 ChatEffect.ShowRename -> sheet = Sheet.Rename
                 ChatEffect.GoToSessions -> onBack()
-                is ChatEffect.NewSession -> onNewSession(effect.cwd)
+                is ChatEffect.NewSession -> onNewSession(effect.cwd, effect.agent)
                 is ChatEffect.Toast -> Toast.makeText(context, effect.message, Toast.LENGTH_LONG).show()
             }
         }
@@ -138,14 +138,14 @@ fun ChatScreen(
     if (signIn is SignInState.Waiting || signIn is SignInState.Failed) {
         AlertDialog(
             onDismissRequest = {},
-            title = { Text("Sign in to Claude") },
+            title = { Text("Sign in to ${dev.amang.codeandroid.runtime.Agents.label(signIn.agent ?: "claude")}") },
             text = {
-                SignInProgress(runtime, onSignedIn = {
+                SignInProgress(runtime, signIn.agent ?: "claude", onSignedIn = {
                     Toast.makeText(context, "Signed in. Send your message again.", Toast.LENGTH_LONG).show()
                 })
             },
             confirmButton = {
-                if (signIn is SignInState.Failed) TextButton(onClick = runtime::startSignIn) { Text("Try again") }
+                if (signIn is SignInState.Failed) TextButton(onClick = { runtime.startSignIn(signIn.agent ?: "claude") }) { Text("Try again") }
             },
             dismissButton = {
                 if (signIn is SignInState.Failed) TextButton(onClick = runtime::resetSignIn) { Text("Close") }

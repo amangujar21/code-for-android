@@ -80,7 +80,7 @@ fun folderName(path: String): String =
 fun SessionsScreen(
     viewModel: SessionsViewModel,
     onOpen: (SessionRow) -> Unit,
-    onNew: (cwd: String) -> Unit,
+    onNew: (cwd: String, agent: String) -> Unit,
     onSettings: () -> Unit,
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -177,6 +177,7 @@ fun SessionsScreen(
                                             listOfNotNull(
                                                 DateUtils.getRelativeTimeSpanString(row.lastModified, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString(),
                                                 row.gitBranch?.takeIf { it.isNotBlank() },
+                                                "Antigravity".takeIf { row.agent == "antigravity" },
                                             ).joinToString(" · "),
                                             color = extra.muted,
                                             fontSize = 13.sp,
@@ -221,9 +222,10 @@ fun SessionsScreen(
             recent = ui.recentFolders,
             list = viewModel::listFolder,
             create = viewModel::createFolder,
-            onPick = {
+            antigravity = (ui.connection as? ConnectionState.Connected)?.hello?.agents?.antigravity == true,
+            onPick = { cwd, agent ->
                 picking = false
-                onNew(it)
+                onNew(cwd, agent)
             },
             onDismiss = { picking = false },
         )
@@ -281,10 +283,13 @@ fun FolderPicker(
     recent: List<String>,
     list: suspend (String?) -> Result<FolderListing>,
     create: suspend (String) -> Result<Unit>,
-    onPick: (String) -> Unit,
+    /** Offer Antigravity as well as Claude for the new session. */
+    antigravity: Boolean,
+    onPick: (cwd: String, agent: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var path by remember { mutableStateOf(start) }
+    var agent by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("claude") }
     var listing by remember { mutableStateOf<FolderListing?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var naming by remember { mutableStateOf(false) }
@@ -356,16 +361,27 @@ fun FolderPicker(
             LazyColumn(Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 380.dp)) {
                 if (current != null && current.path == current.home && recent.isNotEmpty()) {
                     item { Text("Recent", color = extra.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, top = 8.dp, bottom = 2.dp)) }
-                    items(recent, key = { "r:$it" }) { folder -> FolderRow(folderName(folder), folder) { onPick(folder) } }
+                    items(recent, key = { "r:$it" }) { folder -> FolderRow(folderName(folder), folder) { onPick(folder, agent) } }
                     item { Text("Folders", color = extra.muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, top = 12.dp, bottom = 2.dp)) }
                 }
                 items(current?.dirs.orEmpty().filter { !it.startsWith(".") }, key = { "d:$it" }) { dir ->
                     FolderRow(dir, null) { path = "${current!!.path.trimEnd('/', '\\')}/$dir" }
                 }
             }
+            if (antigravity) {
+                Row(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((value, label) in listOf("claude" to "Claude", "antigravity" to "Antigravity")) {
+                        androidx.compose.material3.FilterChip(
+                            selected = agent == value,
+                            onClick = { agent = value },
+                            label = { Text(label) },
+                        )
+                    }
+                }
+            }
             Button(
                 enabled = current != null,
-                onClick = { current?.let { onPick(it.path) } },
+                onClick = { current?.let { onPick(it.path, agent) } },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             ) { Text("Start here" + (current?.let { " · ${folderName(it.path)}" } ?: "")) }
         }

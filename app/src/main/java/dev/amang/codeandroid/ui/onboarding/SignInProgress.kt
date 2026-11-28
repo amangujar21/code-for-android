@@ -35,8 +35,10 @@ import dev.amang.codeandroid.ui.theme.extraColors
  * the page it ended on. Shows nothing while no sign-in is running. Calls [onSignedIn] once it succeeds.
  */
 @Composable
-fun SignInProgress(runtime: RuntimeController, onSignedIn: () -> Unit) {
-    val state by runtime.signIn.collectAsStateWithLifecycle()
+fun SignInProgress(runtime: RuntimeController, agent: String, onSignedIn: () -> Unit) {
+    val all by runtime.signIn.collectAsStateWithLifecycle()
+    // Another agent's sign-in is not this one's business.
+    val state = if (all.agent == null || all.agent == agent) all else SignInState.Idle
     val context = LocalContext.current
     val extra = extraColors
 
@@ -48,7 +50,7 @@ fun SignInProgress(runtime: RuntimeController, onSignedIn: () -> Unit) {
     }
 
     when (val s = state) {
-        SignInState.Idle, SignInState.Done -> Unit
+        SignInState.Idle, is SignInState.Done -> Unit
         is SignInState.Failed -> Text(
             "Sign-in did not finish:\n${s.detail}",
             color = MaterialTheme.colorScheme.error,

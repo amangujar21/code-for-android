@@ -29,15 +29,26 @@ sealed interface InstallState {
     data class Failed(val detail: String) : InstallState
 }
 
+/** The two agents the app can run. Values match the bridge protocol's `agent` field. */
+object Agents {
+    const val CLAUDE = "claude"
+    const val ANTIGRAVITY = "antigravity"
+
+    fun label(agent: String) = if (agent == ANTIGRAVITY) "Antigravity" else "Claude"
+}
+
+/** A sign-in to [Agents.CLAUDE] or [Agents.ANTIGRAVITY]; one runs at a time. */
 sealed interface SignInState {
+    val agent: String? get() = null
+
     data object Idle : SignInState
 
     /** The browser has been sent to [url]. Some sign-ins end on a page with a code to paste back. */
-    data class Waiting(val url: String?, val acceptsCode: Boolean) : SignInState
+    data class Waiting(override val agent: String, val url: String?, val acceptsCode: Boolean) : SignInState
 
-    data class Failed(val detail: String) : SignInState
+    data class Failed(override val agent: String, val detail: String) : SignInState
 
-    data object Done : SignInState
+    data class Done(override val agent: String) : SignInState
 }
 
 /**
@@ -53,12 +64,16 @@ class RuntimeController(private val app: App) {
     val install: StateFlow<InstallState> = _install
 
     private val _signIn = MutableStateFlow<SignInState>(SignInState.Idle)
+
+    private val _antigravityInstall = MutableStateFlow<InstallState>(InstallState.Idle)
+    val antigravityInstall: StateFlow<InstallState> = _antigravityInstall
     val signIn: StateFlow<SignInState> = _signIn
 
     @Volatile private var bridge: GuestProcess? = null
     private var supervisor: Job? = null
     @Volatile private var wanted = false
     private var signInProcess: GuestProcess? = null
+    @Volatile private var signInNewline = "\n"
 
     private val wakeLock: PowerManager.WakeLock =
         app.getSystemService(PowerManager::class.java)
@@ -66,6 +81,39 @@ class RuntimeController(private val app: App) {
             .apply { setReferenceCounted(false) }
 
     val installed: Boolean get() = runtime.installed
+
+    val antigravityInstalled: Boolean get() = runtime.installed && runtime.guestFile(AGY_BIN).exists()
+
+    /**
+     * Installs the Antigravity CLI with Google's own installer (it puts agy in ~/.local/bin). The bridge
+     * notices it without a restart. Progress is in [antigravityInstall].
+     */
+    fun installAntigravity() {
+        if (!runtime.installed || _antigravityInstall.value is InstallState.Running) return
+        _antigravityInstall.value = InstallState.Running("antigravity")
+        RuntimeService.start(app)
+        scope.launch {
+            val log = File(runtime.logs.apply { mkdirs() }, "antigravity.log").apply { writeText("") }
+            val tail = ArrayDeque<String>()
+            val result = runCatching {
+                val process = runtime.start("curl -fsSL https://antigravity.google/cli/install.sh | bash && agy --version")
+                process.output.bufferedReader().useLines { lines ->
+                    lines.forEach { raw ->
+                        val text = raw.replace(ANSI, "").trim()
+                        if (text.isEmpty()) return@forEach
+                        log.appendText(text + "\n")
+                        tail.addLast(text)
+                        while (tail.size > 6) tail.removeFirst()
+                        _antigravityInstall.update { (it as? InstallState.Running)?.copy(log = tail.joinToString("\n")) ?: it }
+                    }
+                }
+                val code = process.waitFor()
+                if (code != 0 || !antigravityInstalled) error(tail.joinToString("\n").ifEmpty { "The installer exited with code $code" })
+            }
+            _antigravityInstall.value = result.fold({ InstallState.Idle }, { InstallState.Failed(it.message ?: it.toString()) })
+            if (!wanted) RuntimeService.stop(app)
+        }
+    }
 
     /** The app was updated since the bridge inside the rootfs was installed. */
     val outdated: Boolean get() = runtime.installed && runtime.installedBridgeVersion != BuildConfig.VERSION_NAME
@@ -213,6 +261,7 @@ class RuntimeController(private val app: App) {
             "CLAUDE_BRIDGE_PORT" to settings.port.toString(),
             "CLAUDE_BRIDGE_HOME" to "/root/.code-bridge",
             "CLAUDE_BIN" to Runtime.CLAUDE_BIN,
+            "AGY_BIN" to AGY_BIN,
         )
     }
 
@@ -230,14 +279,19 @@ class RuntimeController(private val app: App) {
      * callback lands on localhost, which is this phone, so most sign-ins finish by themselves; otherwise the
      * page shows a code for [submitSignInCode].
      */
-    fun startSignIn() {
+    fun startSignIn(agent: String = Agents.CLAUDE) {
         if (_signIn.value is SignInState.Waiting) return
-        _signIn.value = SignInState.Waiting(url = null, acceptsCode = false)
+        _signIn.value = SignInState.Waiting(agent, url = null, acceptsCode = false)
+        signInNewline = if (agent == Agents.ANTIGRAVITY) "\r" else "\n"
         scope.launch {
             val process = try {
-                runtime.start("claude auth login", CLAUDE_ENV)
+                // Antigravity has no sign-in command and only asks for its code on a terminal, so a one-line
+                // prompt runs under script(1), which gives it one. Its Enter key is a carriage return.
+                val command = if (agent == Agents.ANTIGRAVITY) "script -qfec 'agy -p \"Reply with just: signed in\"' /dev/null"
+                else "claude auth login"
+                runtime.start(command, CLAUDE_ENV)
             } catch (e: Exception) {
-                _signIn.value = SignInState.Failed(e.message ?: e.toString())
+                _signIn.value = SignInState.Failed(agent, e.message ?: e.toString())
                 return@launch
             }
             signInProcess = process
@@ -251,7 +305,7 @@ class RuntimeController(private val app: App) {
                 URL.find(clean)?.value?.let { url ->
                     if (complete && !opened) {
                         opened = true
-                        _signIn.value = SignInState.Waiting(url, acceptsCode = false)
+                        _signIn.value = SignInState.Waiting(agent, url, acceptsCode = false)
                         openBrowser(url)
                     }
                 }
@@ -277,8 +331,8 @@ class RuntimeController(private val app: App) {
             if (current.isNotEmpty()) handle(current.toString(), complete = true)
             val code = process.waitFor()
             signInProcess = null
-            _signIn.value = if (code == 0) SignInState.Done
-            else SignInState.Failed(tail.joinToString("\n").ifEmpty { "Sign-in exited with code $code" })
+            _signIn.value = if (code == 0) SignInState.Done(agent)
+            else SignInState.Failed(agent, tail.joinToString("\n").ifEmpty { "Sign-in exited with code $code" })
         }
     }
 
@@ -286,7 +340,7 @@ class RuntimeController(private val app: App) {
         val process = signInProcess ?: return
         scope.launch {
             runCatching {
-                process.input.write((code.trim() + "\n").toByteArray())
+                process.input.write((code.trim() + signInNewline).toByteArray())
                 process.input.flush()
             }
         }
@@ -324,6 +378,9 @@ class RuntimeController(private val app: App) {
 
     companion object {
         private const val TAG = "RuntimeController"
+
+        /** Where Antigravity's installer puts the CLI. */
+        const val AGY_BIN = "/root/.local/bin/agy"
         private val ANSI = Regex("\u001B\\[[0-9;?]*[ -/]*[@-~]")
         private val URL = Regex("https://\\S+")
 

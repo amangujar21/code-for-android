@@ -332,9 +332,9 @@ fun SignInCard(onSignIn: () -> Unit) {
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Sign in to Claude", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+        Text("Sign in", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         Text(
-            "Claude Code is not signed in, or its sign-in has expired. Claude's sign-in page opens in your browser; once you are signed in, send your message again.",
+            "The agent is not signed in, or its sign-in has expired. Its sign-in page opens in your browser; once you are signed in, send your message again.",
             color = extraColors.muted,
             fontSize = 13.sp,
         )

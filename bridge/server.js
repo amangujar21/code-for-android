@@ -7,9 +7,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
+import { AcpClient, AcpSession } from './acp.js';
 import { LiveSession } from './session.js';
 
-export const BRIDGE_VERSION = '0.6.0';
+export const BRIDGE_VERSION = '0.7.0';
 export const PROTOCOL_VERSION = 1;
 
 const IDLE_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -37,7 +38,7 @@ function tokensMatch(expected, given) {
 
 /**
  * @param {{ token: string, home?: string, bridgeHome?: string, claudePath?: string, sharedStorage?: string | null, sdk: object,
- *   idleSessionTtlMs?: number, wakeLock?: ((on: boolean) => void) | null }} config
+ *   idleSessionTtlMs?: number, wakeLock?: ((on: boolean) => void) | null, agyPath?: string | null, acpClient?: object }} config
  *   `sdk` is the Agent SDK module and `wakeLock` the wake lock switch (both injected so tests can fake them).
  */
 export function createBridge(config) {
@@ -59,7 +60,19 @@ export function createBridge(config) {
     stderr: (data) => process.stderr.write(`[claude] ${data}`),
   };
 
-  /** @type {Map<string, LiveSession>} */
+  // Antigravity CLI, when it is installed: one `agy acp` process serves all its sessions.
+  const agyPath = config.agyPath !== undefined ? config.agyPath : process.env.AGY_BIN ?? null;
+  let acpClient = config.acpClient ?? null;
+  const antigravityAvailable = () => Boolean(config.acpClient || (agyPath && existsSync(agyPath)));
+  function acp() {
+    if (!antigravityAvailable()) throw new Error('Antigravity CLI is not installed');
+    acpClient ??= new AcpClient({ command: agyPath, args: ['acp'], cwd: home, tracePath: path.join(bridgeHome, 'acp-trace.log') });
+    return acpClient;
+  }
+  /** Ids of Antigravity sessions this bridge has seen, so requests that only carry an id go to the right agent. */
+  const acpIds = new Set();
+
+  /** @type {Map<string, LiveSession | AcpSession>} */
   const live = new Map();
   let statusCache = null;
   let wakeLockHeld = null;
@@ -87,6 +100,25 @@ export function createBridge(config) {
     return session;
   }
 
+  async function startAcpSession({ id, cwd, resume }) {
+    const session = new AcpSession({
+      id: id ?? randomUUID(),
+      cwd, resume,
+      client: acp(),
+      uploadsDir,
+      onClosed: (s) => {
+        if (live.get(s.id) === s) live.delete(s.id);
+        updateWakeLock();
+      },
+    });
+    // A new session's id is Antigravity's, known only once it has answered.
+    await session.ready;
+    acpIds.add(session.id);
+    live.set(session.id, session);
+    updateWakeLock();
+    return session;
+  }
+
   function requireLive(sessionId) {
     const session = live.get(sessionId);
     if (!session) throw new Error('Session is not open');
@@ -109,6 +141,7 @@ export function createBridge(config) {
         home,
         platform: process.platform,
         node: process.version,
+        agents: { claude: true, antigravity: antigravityAvailable() },
       };
     },
 
@@ -140,8 +173,19 @@ export function createBridge(config) {
 
     async 'sessions.list'({ dir, limit = 200, offset = 0 }) {
       const sessions = await sdk.listSessions({ ...(dir ? { dir } : {}), limit, offset });
+      // Antigravity keeps its own list; a failure there should not hide Claude's sessions.
+      const acpRows = antigravityAvailable() && offset === 0
+        ? await acp().listSessions({ cwd: dir }).catch((err) => {
+          console.error(`[agy] listing sessions failed: ${err.message}`);
+          return [];
+        })
+        : [];
+      for (const row of acpRows) acpIds.add(row.sessionId);
       const seen = new Set();
-      const rows = sessions.map((s) => {
+      const rows = [
+        ...sessions.map((s) => ({ ...s, agent: 'claude' })),
+        ...acpRows.filter((r) => !dir || r.cwd === dir).map((r) => ({ ...r, agent: 'antigravity' })),
+      ].sort((a, b) => (b.lastModified ?? 0) - (a.lastModified ?? 0)).map((s) => {
         seen.add(s.sessionId);
         const liveSession = live.get(s.sessionId);
         return { ...s, state: liveSession?.state ?? null };
@@ -150,13 +194,18 @@ export function createBridge(config) {
       for (const s of live.values()) {
         if (seen.has(s.id) || s.seq === 0) continue;
         if (dir && s.cwd !== dir) continue;
-        rows.unshift({ sessionId: s.id, summary: 'New session', lastModified: s.lastActivity, cwd: s.cwd, state: s.state });
+        rows.unshift({ sessionId: s.id, summary: 'New session', lastModified: s.lastActivity, cwd: s.cwd, state: s.state, agent: s.agent ?? 'claude' });
       }
       return { sessions: rows };
     },
 
-    async 'session.open'({ sessionId, cwd, model, mode, effort, afterSeq = 0, epoch }, client) {
+    async 'session.open'({ sessionId, cwd, model, mode, effort, afterSeq = 0, epoch, agent }, client) {
       let session = sessionId ? live.get(sessionId) : null;
+      if (!session && (agent === 'antigravity' || (sessionId && acpIds.has(sessionId)))) {
+        const resolvedCwd = cwd || home;
+        if (!existsSync(resolvedCwd)) throw new Error(`Folder does not exist: ${resolvedCwd}`);
+        session = await startAcpSession({ id: sessionId, cwd: resolvedCwd, resume: Boolean(sessionId) });
+      }
       if (!session) {
         if (sessionId && !UUID_RE.test(sessionId)) throw new Error('Invalid session id');
         let resolvedCwd = cwd;
@@ -180,13 +229,14 @@ export function createBridge(config) {
       let { gap, events } = session.replay(afterSeq);
       let resetHistory = afterSeq === 0;
       if (gap && session.state === 'idle') {
-        session.resetBuffer(await loadHistory(session.id));
+        // Antigravity's transcript was loaded when the session opened; Claude's is reread from disk.
+        session.resetBuffer(session.agent === 'antigravity' ? session.history : await loadHistory(session.id));
         ({ events } = session.replay(session.evictedThrough));
         resetHistory = true;
       }
       client.subscribe(session);
       const info = await session.info();
-      return { ...info, history: resetHistory || gap ? session.history : null, events, gap };
+      return { agent: 'claude', ...info, history: resetHistory || gap ? session.history : null, events, gap };
     },
 
     async 'session.leave'({ sessionId }, client) {
@@ -244,11 +294,13 @@ export function createBridge(config) {
     },
 
     async 'session.rename'({ sessionId, title }) {
+      if (acpIds.has(sessionId)) throw new Error('Renaming Antigravity sessions is not supported yet');
       await sdk.renameSession(sessionId, String(title).slice(0, 200));
       return {};
     },
 
     async 'session.delete'({ sessionId }) {
+      if (acpIds.has(sessionId)) throw new Error('Deleting Antigravity sessions is not supported yet');
       live.get(sessionId)?.close();
       await sdk.deleteSession(sessionId);
       if (UUID_RE.test(String(sessionId))) {
@@ -388,6 +440,7 @@ export function createBridge(config) {
       clearInterval(reaper);
       clearInterval(sweeper);
       for (const session of [...live.values()]) session.close();
+      acpClient?.stop();
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => httpServer.close(resolve));
     },
