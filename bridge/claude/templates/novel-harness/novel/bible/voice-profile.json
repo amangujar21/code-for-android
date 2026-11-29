@@ -1,0 +1,47 @@
+{
+  "source": "No Good Deed.epub (98 chapters, 114,669 words)",
+  "locale": "UK",
+  "dialogueQuotes": "single",
+  "sceneWords": {
+    "min": 600,
+    "target": 1130,
+    "max": 1800
+  },
+  "sentenceWords": {
+    "baselineMedian": 11.0,
+    "baselineMean": 13.5,
+    "shortPctTarget": [18, 38],
+    "longPctTarget": [6, 20],
+    "flatRunLimit": 5
+  },
+  "paragraphWords": {
+    "baselineMedian": 18.0,
+    "maxMedian": 42,
+    "singleSentencePctBaseline": 54.1,
+    "wallThreshold": 150
+  },
+  "echoMinCount": 4,
+  "per1kLimits": {
+    "exclamations": 0.0,
+    "emDashes": 1.5,
+    "totalDashes": 3.0,
+    "semicolons": 1.5,
+    "ellipses": 2.5,
+    "lyAdverbs": 8.5,
+    "filterWords": 4.5,
+    "participialOpeners": 3.0,
+    "antithesis": 2.0,
+    "weakDialogueTags": 1.5,
+    "italicThoughtSpans": 0.5
+  },
+  "baselines": {
+    "exclamationsPer1k": 0.0,
+    "emDashesPer1k": 0.2,
+    "enDashesPer1k": 0.78,
+    "semicolonsPer1k": 0.2,
+    "ellipsesPer1k": 0.9,
+    "lyAdverbsPer1k": 5.1,
+    "dialogueParaPct": 46.6
+  },
+  "allowNames": []
+}

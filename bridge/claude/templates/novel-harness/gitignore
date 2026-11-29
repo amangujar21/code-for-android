@@ -1,0 +1,6 @@
+# Obsidian per-device UI state
+.obsidian/workspace*.json
+# Local Claude settings
+.claude/settings.local.json
+# Python cache
+__pycache__/

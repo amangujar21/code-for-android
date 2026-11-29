@@ -18,11 +18,12 @@ die() { echo "Setup failed: $*" >&2; exit 1; }
 [ "$(uname -m)" = aarch64 ] || die "only 64-bit ARM phones are supported (found $(uname -m))"
 [ -f "$PAYLOAD/bridge.tgz" ] || die "the bridge bundle is missing from $PAYLOAD"
 
-if [ "$MODE" = full ] || ! command -v node >/dev/null 2>&1; then
+# python3 is for the novel harness's calibrate.py; installs from before 0.7.3 lack it.
+if [ "$MODE" = full ] || ! command -v node >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
   progress packages
   echo "Installing Node.js and tools"
   apt-get update
-  apt-get install -y --no-install-recommends ca-certificates curl git ripgrep nodejs procps less
+  apt-get install -y --no-install-recommends ca-certificates curl git ripgrep nodejs procps less python3
 fi
 
 progress bridge
@@ -48,11 +49,14 @@ rm -rf "$BRIDGE_HOME/app.old"
 mv "$BRIDGE_HOME/app.new" "$BRIDGE_HOME/app"
 rm -rf "$BRIDGE_HOME/app.old"
 
-# Bundled skills and agents. Same-named files are replaced, so updates reach the phone; others are left alone.
+# Bundled skills. Same-named files are replaced, so updates reach the phone; others are left alone.
+# Project templates (claude/templates) stay in $BRIDGE_HOME/app, where the skills copy them from.
 echo "Installing the bundled skills"
-mkdir -p /root/.claude/skills /root/.claude/agents
+mkdir -p /root/.claude/skills
 cp -R "$BRIDGE_HOME/app/claude/skills/." /root/.claude/skills/
-cp -R "$BRIDGE_HOME/app/claude/agents/." /root/.claude/agents/
+# The chapter workflow that the novel harness replaced (bundled up to 0.7.2).
+rm -rf /root/.claude/skills/{new-novel,write-chapter,revise-chapter,summarize-chapters}
+rm -f /root/.claude/agents/{chapter-writer,chapter-summarizer}.md
 
 # Files in phone storage belong to another Android user id, which git otherwise refuses to work in.
 git config --global --get-all safe.directory | grep -qx '\*' || git config --global --add safe.directory '*'

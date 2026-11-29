@@ -380,3 +380,12 @@ test('the app, bridge and lockfile versions match', () => {
   assert.equal(lock.packages[''].version, BRIDGE_VERSION);
   assert.equal(versionName, BRIDGE_VERSION, 'versionName in app/build.gradle.kts');
 });
+
+test('the novel harness template survives packaging', () => {
+  const template = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'claude', 'templates', 'novel-harness');
+  for (const file of ['CLAUDE.md', '.claude/commands/scene.md', 'scripts/prose-check.mjs', 'novel/bible/voice.md', 'gitignore']) {
+    assert.ok(existsSync(path.join(template, file)), file);
+  }
+  // Gradle's Tar task leaves out .gitignore and friends by default; the skill renames `gitignore` instead.
+  assert.ok(!existsSync(path.join(template, '.gitignore')));
+});

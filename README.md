@@ -56,16 +56,15 @@ Antigravity sessions use the same chat screen. The bridge runs `agy acp` and tra
 into the shapes the app renders for Claude: streamed text, tool cards, permission prompts. Model and
 effort pickers, context usage, renaming and deleting are Claude-only for now.
 
-## Bundled novel-writing skills
+## Bundled novel harness
 
-Setup also installs a few skills and agents into Claude's `~/.claude` (sources in `bridge/claude/`):
+Setup also installs a skill into Claude's `~/.claude` (sources in `bridge/claude/`):
 
-- `/new-novel` interviews you about the premise, characters, style and structure, then creates the
-  project folder with its story bible and outline. Put it in phone storage so Obsidian can open it.
-- `/write-chapter [N] [premise]` writes the next chapter (or chapter N) in a fresh subagent, so the
-  chat's context stays small. Each chapter is its own Markdown file, with a summary and fact-sheet
-  update that the next chapter reads.
-- `/revise-chapter N <notes>` and `/summarize-chapters` revise a chapter and backfill summaries.
+- `/novel-harness [title]` creates a project from the Novel Harness (`bridge/claude/templates/novel-harness`):
+  scene-by-scene drafting in one session, with a voice bible, an append-only continuity ledger and a local
+  prose checker. Put it in phone storage so Obsidian can open it. Its own commands (`/scene`, `/fix`,
+  `/options`, `/ledger`, `/cold-read`) load in sessions opened in that folder.
+  `/novel-harness <folder> update` refreshes the harness files and leaves `novel/` alone.
 
 Setup and app updates replace these files, so make lasting changes in `bridge/claude/`, not on the
 phone.
