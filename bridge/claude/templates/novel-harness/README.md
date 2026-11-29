@@ -5,6 +5,7 @@ A lean, economical Claude Code harness for drafting fiction scene-by-scene witho
 ## Layout
 - [CLAUDE.md](CLAUDE.md) — Core workflow, context budget, and craft discipline.
 - `.claude/commands/` — Slash commands: `/scene`, `/fix`, `/options`, `/ledger`, `/cold-read`.
+- `scripts/gemini-draft.mjs` — Sends the scene brief (bible, card, ledger, end of the previous scene) to Gemini, so drafting uses Google's quota and Claude only checks and fixes. Default: writes the brief to `novel/.briefs/` for Claude's `gemini` write tool, which has the Gemini app on the phone draft it on your Gemini chat limits (model `auto`/`hydrogen`/`neon`/`carbon`, thinking `low`/`medium`/`high`). `--writer antigravity` uses Antigravity's models (`gemini-write`).
 - `scripts/prose-check.mjs` — Zero-dependency deterministic prose & voice-drift checker (reads thresholds from `novel/bible/voice-profile.json`).
 - `scripts/calibrate.py` — Re-measure stylometric baselines from any `.epub`, `.md`, or `.txt` corpus.
 - `novel/bible/` — Stable, cache-friendly story core:
@@ -20,7 +21,7 @@ A lean, economical Claude Code harness for drafting fiction scene-by-scene witho
 ## Daily Loop
 1. Fill in `novel/bible/premise.md` and `novel/bible/cast.md` once (keep both short).
 2. Create a scene card in `novel/cards/001_slug.md` from `_template.md` (or pass a 4-line brief directly).
-3. Run `/scene novel/cards/001_slug.md` — drafts the scene, runs `prose-check.mjs`, fixes hard mechanical flags, and pauses for your read.
+3. Run `/scene novel/cards/001_slug.md` — Gemini drafts the scene in the background (the first time, pick your Google account in the prompt the app shows), runs `prose-check.mjs`, fixes hard mechanical flags, and pauses for your read.
 4. Use `/options` for pivotal openings, lines, or endings, and `/fix` for targeted line edits.
 5. Once happy with the scene, run `/ledger novel/scenes/001_slug.md` to log changed facts/state/open threads.
 6. Every 3–5 scenes, run `/cold-read novel/scenes/001_*.md ...` for a prose-only critique.

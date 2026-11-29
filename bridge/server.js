@@ -8,9 +8,10 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { AcpClient, AcpSession } from './acp.js';
+import { GEMINI_TOOL, GeminiRelay, geminiMcpServer } from './gemini.js';
 import { LiveSession } from './session.js';
 
-export const BRIDGE_VERSION = '0.7.3';
+export const BRIDGE_VERSION = '0.7.5';
 export const PROTOCOL_VERSION = 1;
 
 const IDLE_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -72,6 +73,9 @@ export function createBridge(config) {
   /** Ids of Antigravity sessions this bridge has seen, so requests that only carry an id go to the right agent. */
   const acpIds = new Set();
 
+  // Claude's `gemini` tool reaches the Gemini app through the app's own connection.
+  const gemini = new GeminiRelay();
+
   /** @type {Map<string, LiveSession | AcpSession>} */
   const live = new Map();
   let statusCache = null;
@@ -84,11 +88,17 @@ export function createBridge(config) {
     wakeLock(want);
   }
 
+  function sessionQueryOptions(cwd) {
+    const server = geminiMcpServer(sdk, gemini, cwd);
+    if (!server) return queryOptions;
+    return { ...queryOptions, mcpServers: { gemini: server }, allowedTools: [GEMINI_TOOL] };
+  }
+
   function startSession({ id, cwd, model, mode, effort, resume }) {
     const session = new LiveSession({
       id, cwd, model, mode, effort, resume,
       queryFn: sdk.query,
-      queryOptions,
+      queryOptions: sessionQueryOptions(cwd),
       uploadsDir,
       onClosed: (s) => {
         if (live.get(s.id) === s) live.delete(s.id);
@@ -323,6 +333,11 @@ export function createBridge(config) {
       return { path: target, parent: parent === target ? null : parent, home, storage, dirs };
     },
 
+    /** The app's answer to a `gemini.write` push. */
+    async 'gemini.result'(params) {
+      return { delivered: gemini.result(params) };
+    },
+
     async 'fs.mkdir'({ path: dir }) {
       if (!dir || !path.isAbsolute(dir)) throw new Error('An absolute path is required');
       await mkdir(dir, { recursive: true });
@@ -349,6 +364,7 @@ export function createBridge(config) {
     const send = (payload) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
     };
+    let removeGeminiClient = authed ? gemini.addClient(send) : null;
     const onEvent = (sessionId, entry) => send({ type: 'event', sessionId, seq: entry.seq, event: entry.event });
     const client = {
       subscribe(session) {
@@ -375,6 +391,7 @@ export function createBridge(config) {
           send({ replyTo: id, ok: false, error: 'unauthorized' });
           return ws.close(4401, 'unauthorized');
         }
+        removeGeminiClient = gemini.addClient(send);
       }
       const handler = Object.hasOwn(handlers, type) ? handlers[type] : null;
       if (!handler) return send({ replyTo: id, ok: false, error: `Unknown request type: ${type}` });
@@ -386,6 +403,7 @@ export function createBridge(config) {
     });
 
     ws.on('close', () => {
+      removeGeminiClient?.();
       for (const session of subscriptions) session.subscribers.delete(onEvent);
       subscriptions.clear();
     });

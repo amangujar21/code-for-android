@@ -3,7 +3,7 @@
 Lean, single-session workflow for scene-by-scene novel drafting calibrated to `novel/bible/voice.md`.
 
 ## Session & Token Discipline
-1. **One session, no subagents.** Do not spawn subagents to write, summarize, or critique scenes.
+1. **One session, no subagents. Gemini writes, Claude edits.** Do not spawn subagents to write, summarize, or critique scenes. `/scene` drafts through `scripts/gemini-draft.mjs` and the `gemini` write tool (the Gemini app on the phone, on the Gemini chat limits; model and thinking level selectable), or `--writer antigravity` for Antigravity's models; Claude checks, fixes, and keeps continuity. Write scene prose yourself only when the author asks.
 2. **Keep the prefix stable for prompt caching.** Read `novel/bible/voice.md`, `novel/bible/taste.md`, `novel/bible/premise.md`, and `novel/bible/cast.md` once at session start; do not rewrite voice/premise/cast mid-drafting. `taste.md` gets only small appends (see rule 6).
 3. **Minimal per-scene context.** For a scene, read only:
    - the scene card (`novel/cards/NNN_*.md`)

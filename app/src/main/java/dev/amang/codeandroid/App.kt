@@ -7,6 +7,8 @@ import dev.amang.codeandroid.bridge.BridgeClient
 import dev.amang.codeandroid.bridge.ConnectionState
 import dev.amang.codeandroid.bridge.Endpoint
 import dev.amang.codeandroid.data.Settings
+import dev.amang.codeandroid.gemini.GeminiWeb
+import dev.amang.codeandroid.gemini.GeminiWriter
 import dev.amang.codeandroid.runtime.RuntimeController
 import dev.amang.codeandroid.runtime.RuntimeService
 import dev.amang.codeandroid.service.TurnTracker
@@ -26,6 +28,9 @@ class App : Application() {
     lateinit var turns: TurnTracker
         private set
     lateinit var runtime: RuntimeController
+        private set
+    /** The hidden Gemini web app that Claude's `gemini` tool writes through. */
+    lateinit var geminiWeb: GeminiWeb
         private set
 
     /** True while any activity is visible; used to decide whether a notification is worth posting. */
@@ -52,6 +57,9 @@ class App : Application() {
         RuntimeService.createChannel(this)
         runtime = RuntimeController(this)
         turns = TurnTracker(this)
+        geminiWeb = GeminiWeb(this)
+        val geminiWriter = GeminiWriter(bridge, geminiWeb, scope)
+        bridge.onGeminiWrite = geminiWriter::handle
 
         scope.launch {
             settings.flow

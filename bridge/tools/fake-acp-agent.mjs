@@ -1,6 +1,6 @@
 // Stand-in for `agy acp` in tests: speaks just enough of the Agent Client Protocol (JSON-RPC over stdio).
 // A prompt streams a thought and some text, runs one "execute" tool call that asks permission first, and ends
-// the turn. A prompt containing "fail" ends with an authentication error instead.
+// the turn. A prompt containing "please fail" ends with an authentication error instead.
 import { createInterface } from 'node:readline';
 
 let nextId = 1000;
@@ -20,7 +20,7 @@ const ask = (method, params) => new Promise((resolve) => {
 async function prompt(params) {
   const { sessionId } = params;
   const text = params.prompt.find((b) => b.type === 'text')?.text ?? '';
-  if (text.includes('fail')) return { error: { code: -32000, message: 'Authentication required' } };
+  if (text.includes('please fail')) return { error: { code: -32000, message: 'Authentication required' } };
   update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Thinking.' } });
   update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Let me ' } });
   update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'check.' } });

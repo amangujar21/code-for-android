@@ -6,12 +6,17 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, statSync, renameSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 const MAX_BUFFERED_EVENTS = 4000;
 /** The app signs in to Antigravity by running this prompt; the conversation it leaves is not the user's. */
 export const SIGN_IN_PROMPT = 'code-android sign-in check: reply OK';
 const PROTOCOL_VERSION = 1;
+/** First line of every tools/gemini-write.mjs prompt; those one-shot conversations are not the user's either. */
+export const WRITER_PROMPT_MARKER = 'code-android gemini-write request';
+/** The empty folder gemini-write's conversations run in. */
+export const writerCwd = () => process.env.GEMINI_WRITER_CWD || path.join(os.homedir(), '.cache', 'gemini-write');
 
 /** One `agy acp` process, shared by every Antigravity session. Started on first use, restarted after it exits. */
 export class AcpClient {
@@ -169,6 +174,7 @@ export class AcpClient {
       for (const s of result?.sessions ?? []) {
         // Also the prompt the first 0.7.0 build used.
         if (s.title === SIGN_IN_PROMPT || s.title === 'Reply with just: signed in') continue;
+        if (s.title?.startsWith(WRITER_PROMPT_MARKER) || (s.cwd && s.cwd === writerCwd())) continue;
         rows.push({
           sessionId: s.sessionId,
           summary: s.title || 'Antigravity session',

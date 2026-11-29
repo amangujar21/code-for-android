@@ -35,11 +35,17 @@ class MainActivity : ComponentActivity() {
     /** Session to open because the user tapped a notification. */
     private var pendingSession by mutableStateOf<String?>(null)
 
+    override fun onDestroy() {
+        (application as App).geminiWeb.detach(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         if (savedInstanceState == null) pendingSession = intent.getStringExtra(EXTRA_SESSION_ID)
         val app = application as App
+        app.geminiWeb.attach(this)
         setContent {
             AppTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {

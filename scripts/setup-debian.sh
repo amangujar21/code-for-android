@@ -49,6 +49,12 @@ rm -rf "$BRIDGE_HOME/app.old"
 mv "$BRIDGE_HOME/app.new" "$BRIDGE_HOME/app"
 rm -rf "$BRIDGE_HOME/app.old"
 
+# gemini-write: Antigravity's models through `agy acp`, for the novel harness's /scene --writer antigravity.
+# (The Gemini app writer needs no command: Claude sessions get the bridge's `gemini` tool.)
+printf '#!/bin/sh\nexec node /opt/code-bridge/app/tools/gemini-write.mjs "$@"\n' > /usr/local/bin/gemini-write
+chmod 755 /usr/local/bin/gemini-write
+rm -f /usr/local/bin/gemini-chat
+
 # Bundled skills. Same-named files are replaced, so updates reach the phone; others are left alone.
 # Project templates (claude/templates) stay in $BRIDGE_HOME/app, where the skills copy them from.
 echo "Installing the bundled skills"

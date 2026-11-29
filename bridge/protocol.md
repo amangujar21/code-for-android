@@ -46,3 +46,16 @@ blocks (tool names mapped to Claude's where they match: `Bash`, `Edit`, `Write`,
 `WebFetch`), `user` messages with `tool_result`, and a `result` per turn. An authentication error is an
 `assistant` message with `error: "authentication_failed"`. `set.model`, `set.effort`, `context.usage`
 and `mcp.status` are not available; `set.mode` works for modes Antigravity has.
+
+## Gemini writer
+
+Every Claude session gets an in-process MCP server, `gemini`, with one tool, `write` (`gemini.js`):
+`prompt_file`, `out_file` (must not exist), optional `model` (`auto`, `hydrogen`, `neon`, `carbon`) and
+`thinking` (`low`, `medium`, `high`). It is pre-allowed and returns only a one-line summary; the reply goes
+to `out_file`.
+
+The bridge passes each call to the most recently connected app as a push,
+`{ "type": "gemini.write", "requestId", "prompt", "model", "thinking", "timeoutSeconds" }`. The app has the
+Gemini web app write it (a hidden WebView signed in with the phone's Google account, on its Gemini chat
+limits) and answers with the request `gemini.result` `{ requestId, text, words, seconds, label }` or
+`{ requestId, error, code }`.

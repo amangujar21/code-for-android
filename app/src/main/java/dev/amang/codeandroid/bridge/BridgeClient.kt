@@ -61,6 +61,9 @@ class BridgeClient(private val scope: CoroutineScope) {
     )
     val events: SharedFlow<SessionEvent> = _events
 
+    /** Called (on the socket's thread) for a `gemini.write` push from the bridge. */
+    @Volatile var onGeminiWrite: ((JsonObject) -> Unit)? = null
+
     private val pending = ConcurrentHashMap<Long, CompletableDeferred<JsonElement?>>()
     private val nextId = AtomicLong(1)
 
@@ -160,6 +163,10 @@ class BridgeClient(private val scope: CoroutineScope) {
             val waiter = pending.remove(replyTo) ?: return
             if (message.bool("ok")) waiter.complete(message["data"])
             else waiter.completeExceptionally(BridgeException(message.str("error") ?: "Request failed"))
+            return
+        }
+        if (message.str("type") == "gemini.write") {
+            onGeminiWrite?.invoke(message)
             return
         }
         if (message.str("type") == "event") {
