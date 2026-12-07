@@ -6,7 +6,7 @@ and optionally write novel/bible/voice-profile.json.
 Usage:
   python scripts/calibrate.py "C:\\path\\to\\novel.epub"
   python scripts/calibrate.py "C:\\path\\to\\novel.epub" --write novel/bible/voice-profile.json
-  python scripts/calibrate.py novel/scenes/ --write novel/bible/voice-profile.json
+  python scripts/calibrate.py novel/chapters/ --write novel/bible/voice-profile.json
 """
 
 import argparse
@@ -26,8 +26,23 @@ NON_ADVERB_LY = {
     'ally', 'bully', 'jolly', 'tally', 'chilly', 'silly', 'elderly', 'deadly', 'costly',
     'ghostly', 'ghastly', 'manly', 'orderly', 'worldly', 'timely', 'untimely',
     'neighbourly', 'neighborly', 'bodily', 'already', 'italy', 'july', 'lily', 'emily',
-    'billy', 'molly', 'sally', 'kelly', 'holly', 'polly',
+    'billy', 'molly', 'sally', 'kelly', 'holly', 'polly', 'monopoly', 'assembly',
+    'butterfly', 'firefly', 'anomaly', 'homily', 'bristly', 'burly', 'curly', 'surly',
 }
+
+STRAIGHT_SINGLE_QUOTE_RE = re.compile(
+    r"(?<![A-Za-z])'(?:[^'\n]|(?<=[A-Za-z])'(?=[A-Za-z]))*'(?![A-Za-z])"
+)
+
+
+def strip_dialogue(text: str) -> str:
+    """Remove quoted speech spans to match prose-check.mjs narration metrics."""
+    out = re.sub(r'“[^”]*”', ' ', text)
+    out = re.sub(r'"[^"]*"', ' ', out)
+    out = re.sub(r'‘[\s\S]*?’(?![A-Za-z])', ' ', out)
+    out = STRAIGHT_SINGLE_QUOTE_RE.sub(' ', out)
+    out = re.sub(r'[‘“][^’”]*$', ' ', out)
+    return out
 
 
 def load_epub_chapters(epub_path: Path):
@@ -94,9 +109,14 @@ def analyze(chapters, source_label: str):
     chapter_wcs = [sum(len(p.split()) for p in ch) for ch in chapters]
     all_paras = [p for ch in chapters for p in ch]
     all_text = '\n'.join(all_paras)
-    words = re.findall(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?", all_text)
+    word_rx = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?")
+    words = word_rx.findall(all_text)
     total_words = len(words)
     per1k = 1000 / max(total_words, 1)
+
+    narr_text = '\n'.join(strip_dialogue(p) for p in all_paras)
+    narr_words = word_rx.findall(narr_text)
+    narr_per1k = 1000 / max(len(narr_words), 1)
 
     sents = [
         s.strip()
@@ -107,26 +127,28 @@ def analyze(chapters, source_label: str):
     para_lens = [len(p.split()) for p in all_paras]
     single_pct = 100 * sum(1 for p in all_paras if len(re.findall(r'[.!?]+', p)) <= 1) / len(all_paras)
 
-    sq_dial = sum(1 for p in all_paras if '‘' in p)
+    sq_dial = sum(1 for p in all_paras if '‘' in p or STRAIGHT_SINGLE_QUOTE_RE.search(p))
     dq_dial = sum(1 for p in all_paras if '"' in p or '“' in p)
     quote_style = 'single' if sq_dial > dq_dial else 'double'
     dial_pct = 100 * max(sq_dial, dq_dial) / len(all_paras)
 
-    uk = len(re.findall(r'\b(?:realis|organis|recognis|colour|favour|centre)\w*', all_text, re.I))
-    us = len(re.findall(r'\b(?:realiz|organiz|recogniz|color|favor|center)\w*', all_text, re.I))
+    uk = len(re.findall(r'\b(?:realis|organis|recognis|colour|favour|centre|neighbour|defence)\w*', narr_text, re.I))
+    us = len(re.findall(r'\b(?:realiz|organiz|recogniz|color|favor|center|neighbor|defense)\w*', narr_text, re.I))
     locale = 'UK' if uk >= us else 'US'
 
     em_dashes = len(re.findall(r'—|--', all_text)) * per1k
-    en_dashes = len(re.findall(r'–', all_text)) * per1k
+    # Count clause en-dashes (" – "), matching prose-check.mjs
+    en_dashes = len(re.findall(r'\s–\s', all_text)) * per1k
     semis = all_text.count(';') * per1k
     ellipses = len(re.findall(r'…|\.\.\.', all_text)) * per1k
     exclams = all_text.count('!') * per1k
 
+    # Count -ly adverbs in narration only, matching prose-check.mjs
     ly_count = sum(
-        1 for w in words
+        1 for w in narr_words
         if len(w) >= 7 and w.lower().endswith('ly') and w.lower() not in NON_ADVERB_LY
     )
-    ly_rate = ly_count * per1k
+    ly_rate = ly_count * narr_per1k
 
     sent_med = round(statistics.median(sent_lens), 1)
     sent_mean = round(statistics.mean(sent_lens), 1)

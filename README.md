@@ -61,9 +61,10 @@ effort pickers, context usage, renaming and deleting are Claude-only for now.
 Setup also installs a skill into Claude's `~/.claude` (sources in `bridge/claude/`):
 
 - `/novel-harness [title]` creates a project from the Novel Harness (`bridge/claude/templates/novel-harness`):
-  scene-by-scene drafting in one session, with a voice bible, an append-only continuity ledger and a local
-  prose checker. Put it in phone storage so Obsidian can open it. Its own commands (`/scene`, `/fix`,
-  `/options`, `/ledger`, `/cold-read`) load in sessions opened in that folder.
+  chapter-by-chapter drafting (one `.md` file per chapter in `novel/chapters/`), with a voice bible,
+  a split current-state/threads continuity ledger, a timeline, a local prose checker (`taste.md` `ALLOW:`-aware),
+  and a manuscript builder (`scripts/build-manuscript.mjs`). Put it in phone storage so Obsidian can open it.
+  Its own commands (`/scene`, `/fix`, `/options`, `/ledger`, `/cold-read`) load in sessions opened in that folder.
   `/novel-harness <folder> update` refreshes the harness files and leaves `novel/` alone.
 
 `/scene` has **Gemini write the draft** and Claude only runs the checker and fixes flagged lines, so the

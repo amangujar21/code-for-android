@@ -1,18 +1,23 @@
 ---
-description: Append terse continuity, state, knowledge, and open-thread deltas from an approved scene to bible/ledger.md.
-argument-hint: <approved-scene-file>
+description: Update bible/ledger.md (in-place Current State + active threads/facts), archive resolved/superseded lines, and append 1 line to bible/timeline.md.
+argument-hint: <approved-chapter-file>
 ---
 
-Update `novel/bible/ledger.md` from `$ARGUMENTS`.
+Update `novel/bible/ledger.md`, `novel/bible/ledger-archive.md`, and `novel/bible/timeline.md` from `$ARGUMENTS`.
 
 ## Rules
-1. Read `$ARGUMENTS` and `novel/bible/ledger.md`.
-2. Extract ONLY hard state changes (1–4 bullet lines max):
-   - `[STATE]` — physical location, time elapsed, injuries, weapons/ammo, cash, burned covers, damaged gear.
+1. Read `$ARGUMENTS`, `novel/bible/ledger.md`, and the last ~10 lines of `novel/bible/timeline.md`.
+2. **Update `## Current State` in place:**
+   - Keep one terse line per active character, asset, or location (injuries, weapons/ammo, cash, burned covers, damaged gear, current location), stamped with the chapter ID (e.g. `- **Protagonist** \`(C004)\` ...`).
+   - When a state line is superseded, move the old version to `novel/bible/ledger-archive.md` (tagged `[SUPERSEDED -> C004]`) and replace it in place in `ledger.md`.
+3. **Update `## Active Threads & Facts` (1–3 new lines max, <= 22 words each):**
    - `[KNOWS]` — who learned what, who still doesn't know what, lies currently believed.
    - `[FACT]` — newly established world/character facts that cannot be contradicted later.
-   - `[OPEN]` — unresolved threats, timers, promises, or leads introduced in this scene.
-3. **Keep the active ledger small.** If an existing `[OPEN]` item was resolved in this scene, or a `[STATE]` line is superseded by a new one, move it out of `ledger.md` and append it to `novel/bible/ledger-archive.md` (tag resolved items `[RESOLVED] -> S004`). Never read the archive during drafting.
-4. **Never write plot summaries or prose recaps.** Every line must be <= 22 words and prefixed with the scene ID (e.g. `- **S004** \`[STATE]\` ...`).
-5. Show the exact lines appended/updated/archived.
-6. End by reminding the author: `/clear` now to drop drafted scenes from context; the next `/scene` reloads only the bible.
+   - `[OPEN]` — unresolved threats, timers, promises, or leads introduced in this chapter.
+   - Prefix each line with the chapter ID (e.g. `- **C004** \`[KNOWS]\` ...`).
+   - If an existing `[OPEN]` item was resolved in this chapter, move it out of `ledger.md` and append it to `novel/bible/ledger-archive.md` tagged `[RESOLVED -> C004]`. Never read the archive during drafting.
+4. **Update `novel/bible/timeline.md`:**
+   - Append 1 terse line if time or location moved: `- **C004** | Day N, HH:MM | Location | One-line anchor`.
+5. **Never write plot summaries or prose recaps.**
+6. Show the exact lines updated/appended/archived.
+7. End by reminding the author: `/clear` now to drop drafted chapters from context; the next `/scene` reloads only the bible.

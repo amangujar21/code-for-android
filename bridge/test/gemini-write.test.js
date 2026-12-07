@@ -54,26 +54,26 @@ test('gemini-write refuses an empty prompt', () => {
 test('gemini-draft builds the brief from the bible and hands it to gemini-write', () => {
   const project = mkdtempSync(path.join(os.tmpdir(), 'novel-'));
   cpSync(harness, project, { recursive: true });
-  writeFileSync(path.join(project, 'novel/scenes/001_first.md'), 'Old line.\nLast line of scene one.\n');
-  writeFileSync(path.join(project, 'novel/cards/002_next.md'), 'Goal: the second scene.\n');
+  writeFileSync(path.join(project, 'novel/chapters/001_first.md'), 'Old line.\nLast line of chapter one.\n');
+  writeFileSync(path.join(project, 'novel/cards/002_next.md'), 'Goal: the second chapter.\n');
   const draft = (args) => spawnSync(process.execPath, ['scripts/gemini-draft.mjs', ...args], {
     cwd: project, encoding: 'utf8', env: { ...env, GEMINI_WRITE: tool },
   });
 
-  const dry = draft(['novel/cards/002_next.md', 'novel/scenes/002_next.md', '--notes', 'Keep it short.', '--dry-run']);
+  const dry = draft(['novel/cards/002_next.md', 'novel/chapters/002_next.md', '--notes', 'Keep it short.', '--dry-run']);
   assert.equal(dry.status, 0, dry.stderr);
-  for (const heading of ['Your job', 'Craft rules', 'Voice guide', 'Taste rules', 'Continuity ledger', 'Scene card', 'Notes from the editor']) {
+  for (const heading of ['Your job', 'Craft rules', 'Voice guide', 'Taste rules', 'Continuity ledger', 'Timeline', 'Scene card', 'Notes from the editor']) {
     assert.match(dry.stdout, new RegExp(`^## ${heading}`, 'm'));
   }
-  assert.match(dry.stdout, /End of the previous scene \(001_first\.md\)[\s\S]*Last line of scene one\./);
-  assert.match(dry.stdout, /Goal: the second scene\./);
+  assert.match(dry.stdout, /End of the previous chapter \(001_first\.md\)[\s\S]*Last line of chapter one\./);
+  assert.match(dry.stdout, /Goal: the second chapter\./);
   assert.match(dry.stdout, /Close third-person past/);
 
-  const real = draft(['novel/cards/002_next.md', 'novel/scenes/002_next.md', '--writer', 'antigravity']);
+  const real = draft(['novel/cards/002_next.md', 'novel/chapters/002_next.md', '--writer', 'antigravity']);
   assert.equal(real.status, 0, real.stderr);
-  assert.equal(readFileSync(path.join(project, 'novel/scenes/002_next.md'), 'utf8'), 'Not allowed.\n');
+  assert.equal(readFileSync(path.join(project, 'novel/chapters/002_next.md'), 'utf8'), 'Not allowed.\n');
 
-  const again = draft(['novel/cards/002_next.md', 'novel/scenes/002_next.md', '--writer', 'antigravity']);
-  assert.equal(again.status, 2, 'never overwrites a drafted scene');
-  assert.ok(existsSync(path.join(project, 'novel/scenes/002_next.md')));
+  const again = draft(['novel/cards/002_next.md', 'novel/chapters/002_next.md', '--writer', 'antigravity']);
+  assert.equal(again.status, 2, 'never overwrites a drafted chapter');
+  assert.ok(existsSync(path.join(project, 'novel/chapters/002_next.md')));
 });

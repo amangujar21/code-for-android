@@ -41,11 +41,15 @@ const section = (text, heading) => {
 };
 
 const card = existsSync(input) ? readFileSync(input, 'utf8').trim() : input.trim();
-const scenesDir = path.join(root, 'novel/scenes');
-const previous = existsSync(scenesDir)
-  ? readdirSync(scenesDir).filter((f) => /^\d{3}.*\.md$/.test(f) && path.resolve(scenesDir, f) !== path.resolve(out)).sort().at(-1)
+const chaptersDir = existsSync(path.join(root, 'novel/chapters'))
+  ? path.join(root, 'novel/chapters')
+  : path.join(root, 'novel/scenes');
+const previous = existsSync(chaptersDir)
+  ? readdirSync(chaptersDir).filter((f) => /^\d{3}.*\.md$/.test(f) && path.resolve(chaptersDir, f) !== path.resolve(out)).sort().at(-1)
   : null;
-const handoff = previous ? readFileSync(path.join(scenesDir, previous), 'utf8').trimEnd().split('\n').slice(-40).join('\n') : '';
+const handoff = previous ? readFileSync(path.join(chaptersDir, previous), 'utf8').trimEnd().split('\n').slice(-40).join('\n') : '';
+const timelineRaw = read('novel/bible/timeline.md');
+const timeline = timelineRaw ? timelineRaw.split('\n').slice(-10).join('\n') : '';
 
 const parts = [
   ['Your job', `You are the prose writer for a novel. Draft ONE scene, about ${flags.words ?? '700-1,400'} words unless the scene card says otherwise.
@@ -57,7 +61,8 @@ Taste rules override the voice guide. Every craft rule below is strict; the draf
   ['Premise', read('novel/bible/premise.md')],
   ['Cast', read('novel/bible/cast.md')],
   ['Continuity ledger (current facts; do not contradict)', read('novel/bible/ledger.md')],
-  [previous ? `End of the previous scene (${previous}); pick up from here, do not repeat it` : 'Previous scene', handoff || 'None: this is the first scene.'],
+  ['Timeline (recent time & location anchors)', timeline],
+  [previous ? `End of the previous chapter (${previous}); pick up from here, do not repeat it` : 'Previous chapter', handoff || 'None: this is the first chapter.'],
   ['Scene card', card],
   ...(flags.notes ? [['Notes from the editor', flags.notes]] : []),
 ];

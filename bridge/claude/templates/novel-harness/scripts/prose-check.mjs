@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
  * prose-check.mjs — Zero-dependency prose & voice-drift checker.
- * Calibrated against novel/bible/voice-profile.json (derived from No Good Deed).
+ * Calibrated against novel/bible/voice-profile.json and respects ALLOW: rules in novel/bible/taste.md.
  *
  * Usage:
- *   node scripts/prose-check.mjs <file1.md> [file2.md ...] [--profile path.json] [--json]
+ *   node scripts/prose-check.mjs <file1.md> [file2.md ...] [--profile path.json] [--taste path.md] [--json]
  */
 
 import fs from 'node:fs';
@@ -12,6 +12,8 @@ import path from 'node:path';
 
 const DEFAULT_PROFILE = {
   source: 'default (No Good Deed baseline)',
+  locale: 'UK',
+  dialogueQuotes: 'single',
   sceneWords: { min: 600, target: 1130, max: 1800 },
   sentenceWords: {
     baselineMedian: 11.0,
@@ -26,6 +28,7 @@ const DEFAULT_PROFILE = {
     singleSentencePctBaseline: 54.1,
     wallThreshold: 150,
   },
+  echoMinCount: 4,
   per1kLimits: {
     exclamations: 0.0,
     emDashes: 1.5,
@@ -42,7 +45,7 @@ const DEFAULT_PROFILE = {
   allowNames: [],
 };
 
-// Hard AI clichés & stock gestures (always FIX)
+// Hard AI clichés & stock gestures (always FIX unless allowed in taste.md)
 const CLICHE_PATTERNS = [
   [/\bbreath (?:he|she|they|i) didn['’]t know\b/gi, 'stock cliché'],
   [/\blet out a breath (?:he|she|they|i)\b/gi, 'stock cliché'],
@@ -75,7 +78,7 @@ const CLICHE_PATTERNS = [
   [/\bcouldn['’]t shake the feeling\b/gi, 'told emotion'],
 ];
 
-// Stated emotions in narration (always FIX)
+// Stated emotions in narration (always FIX unless allowed in taste.md)
 const STATED_EMOTION_PATTERNS = [
   [/\b(?:felt|feeling) a (?:sudden |sharp |cold |hot |fresh )?(?:surge|wave|pang|stab|flash|spike|rush|jolt|flicker|twinge) of\b/gi, 'stated emotion'],
   [/\ba (?:sudden |sharp |cold |hot |fresh )?(?:surge|wave|pang|stab|flash|spike|rush|jolt) of (?:anger|fear|dread|panic|relief|guilt|fury|rage|nausea|anxiety|terror|shame|regret)\b/gi, 'stated emotion'],
@@ -92,7 +95,21 @@ const WEAK_TAG_PATTERN = /\b(whispered|murmured|muttered|hissed|growled|purred|s
 const ANTITHESIS_PATTERN = /\b(?:wasn['’]t|weren['’]t|isn['’]t|aren['’]t|not)\s+[^.!?\n]{2,45}(?:,|—|–|\.)\s*(?:it was|they were|he was|she was|but rather|but instead)\b/gi;
 
 // Participial sentence openers ("Turning, he...", "Gripping the wheel, she...")
-const PARTICIPIAL_OPENER = /^(?:[A-Z][a-z]{2,}ing)\b[^.!?\n]{0,38},/;
+const PARTICIPIAL_OPENER = /^([A-Z][a-z]{2,}ing)\b[^.!?\n]{0,38},/;
+
+// Nouns, pronouns, and prepositions ending in -ing that are not participial openers
+const NON_PARTICIPLE_ING = new Set([
+  'morning', 'evening', 'nothing', 'something', 'anything', 'everything', 'during',
+  'according', 'following', 'including', 'regarding', 'concerning', 'ceiling',
+  'building', 'meeting', 'wedding', 'beginning', 'ending', 'warning', 'training',
+  'lighting', 'clothing', 'spring', 'string', 'ring', 'king', 'wing', 'thing',
+  'bring', 'sing', 'swing', 'sting', 'cling', 'fling', 'sling', 'wring', 'being',
+  'feeling', 'meaning', 'timing', 'pricing', 'funding', 'parking', 'housing',
+]);
+
+// UK vs US spelling markers for locale-drift detection
+const UK_SPELLING_RE = /\b(?:realis(?:e|ed|es|ing)|organis(?:e|ed|es|ing)|recognis(?:e|ed|es|ing)|colour(?:s|ed)?|favour(?:s|ed|ite)?|centre(?:s|d)?|neighbour(?:s|ing|hood)?|defence|travell(?:ed|ing)|grey)\b/gi;
+const US_SPELLING_RE = /\b(?:realiz(?:e|ed|es|ing)|organiz(?:e|ed|es|ing)|recogniz(?:e|ed|es|ing)|color(?:s|ed)?|favor(?:s|ed|ite)?|center(?:s|ed)?|neighbor(?:s|ing|hood)?|defense|travel(?:ed|ing)|gray)\b/gi;
 
 const NON_ADVERB_LY = new Set([
   'only', 'really', 'early', 'family', 'likely', 'unlikely', 'friendly', 'lonely',
@@ -118,12 +135,19 @@ const ECHO_STOPWORDS = new Set([
   'perhaps', 'probably', 'actually', 'usually', 'exactly', 'quickly', 'slowly',
 ]);
 
+// Straight single-quoted speech (preserving internal contractions like 'Don't move')
+const STRAIGHT_SINGLE_QUOTE_RE = /(?<![A-Za-z])'(?:[^'\n]|(?<=[A-Za-z])'(?=[A-Za-z]))*'(?![A-Za-z])/g;
+
+function scriptDir() {
+  return path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+}
+
 function loadProfile(profilePath) {
   const candidates = profilePath
     ? [profilePath]
     : [
         path.resolve(process.cwd(), 'novel/bible/voice-profile.json'),
-        path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '../novel/bible/voice-profile.json'),
+        path.resolve(scriptDir(), '../novel/bible/voice-profile.json'),
       ];
   for (const p of candidates) {
     if (fs.existsSync(p)) {
@@ -136,6 +160,52 @@ function loadProfile(profilePath) {
     }
   }
   return DEFAULT_PROFILE;
+}
+
+function loadTasteAllows(tastePath, profilePath) {
+  const candidates = [];
+  if (tastePath) {
+    candidates.push(tastePath);
+  } else {
+    if (profilePath) {
+      candidates.push(path.resolve(path.dirname(profilePath), 'taste.md'));
+    }
+    candidates.push(
+      path.resolve(process.cwd(), 'novel/bible/taste.md'),
+      path.resolve(scriptDir(), '../novel/bible/taste.md')
+    );
+  }
+  for (const p of candidates) {
+    if (!fs.existsSync(p)) continue;
+    try {
+      const raw = fs.readFileSync(p, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
+      const allows = [];
+      for (const line of raw.split(/\r?\n/)) {
+        const m = line.match(/^\s*[-*]\s*ALLOW\s*:\s*(.+)$/i);
+        if (!m) continue;
+        const body = m[1].trim();
+        // Extract quoted phrases first (e.g. ALLOW: "gaze locked" — reason)
+        const quoted = [...body.matchAll(/["“‘']([^"”’']{2,})["”’']/g)].map((q) => q[1].trim().toLowerCase());
+        if (quoted.length) {
+          allows.push(...quoted);
+        } else {
+          // Fallback: take text before em-dash / double-hyphen commentary
+          const bare = body.split(/\s+(?:—|--|–)\s+/)[0].trim().toLowerCase();
+          if (bare.length >= 2) allows.push(bare);
+        }
+      }
+      return allows;
+    } catch {
+      // fall through
+    }
+  }
+  return [];
+}
+
+function isAllowed(text, allowPhrases) {
+  if (!allowPhrases.length) return false;
+  const lower = text.toLowerCase();
+  return allowPhrases.some((phrase) => lower.includes(phrase));
 }
 
 function deepMerge(base, over) {
@@ -151,18 +221,28 @@ function deepMerge(base, over) {
 }
 
 function stripDialogue(text) {
-  // Remove quoted speech spans: “...”, "...", and UK single smart quotes ‘...’
+  // Remove quoted speech spans: “...”, "...", UK single smart quotes ‘...’, and straight single quotes '...'
   return text
     .replace(/“[^”]*”/g, ' ')
     .replace(/"[^"]*"/g, ' ')
     // UK single quotes: a ’ followed by a letter is an apostrophe (shouldn’t), not a close
     .replace(/‘[\s\S]*?’(?![A-Za-z])/g, ' ')
+    .replace(STRAIGHT_SINGLE_QUOTE_RE, ' ')
     // Unclosed opener = speech that runs on into the next paragraph
     .replace(/[‘“][^’”]*$/, ' ');
 }
 
+function hasSingleDialogue(text) {
+  STRAIGHT_SINGLE_QUOTE_RE.lastIndex = 0;
+  return /‘/.test(text) || STRAIGHT_SINGLE_QUOTE_RE.test(text);
+}
+
+function hasDoubleDialogue(text) {
+  return /[“"]/.test(text);
+}
+
 function hasDialogue(text) {
-  return /[“"‘]/.test(text);
+  return hasDoubleDialogue(text) || hasSingleDialogue(text);
 }
 
 function extractParagraphs(rawText) {
@@ -210,7 +290,7 @@ function splitSentences(text) {
     .replace(/\b(Mr|Mrs|Ms|Dr|St|Jr|Sr|Lt|Sgt|Capt|Gen|Col|Prof|No|vs)\./g, '$1<DOT>')
     .replace(/\b([ap])\.m\./gi, '$1<DOT>m<DOT>');
   return protectedText
-    .split(/(?<=[.!?])["”’]?\s+/)
+    .split(/(?<=[.!?])["”’']?\s+/)
     .map((s) => s.replace(/<DOT>/g, '.').trim())
     .filter((s) => /\w/.test(s));
 }
@@ -232,7 +312,7 @@ function snippet(text, maxLen = 78) {
   return t.length <= maxLen ? t : t.slice(0, maxLen - 1) + '…';
 }
 
-function analyzeFile(filePath, profile) {
+function analyzeFile(filePath, profile, allowPhrases = []) {
   const raw = fs.readFileSync(filePath, 'utf8');
   const paragraphs = extractParagraphs(raw);
   const fix = [];
@@ -251,6 +331,8 @@ function analyzeFile(filePath, profile) {
   const paraLens = [];
   let singleSentParas = 0;
   let dialogueParas = 0;
+  let singleQuoteParas = 0;
+  let doubleQuoteParas = 0;
   let narrWords = 0;
 
   let emDashes = 0;
@@ -260,6 +342,7 @@ function analyzeFile(filePath, profile) {
   let exclamNarr = [];
   let exclamDial = [];
   let italicSpans = [];
+  const localeDriftHits = [];
 
   const filterHits = [];
   const weakTagHits = [];
@@ -268,13 +351,20 @@ function analyzeFile(filePath, profile) {
   const participialHits = [];
   const narrSentenceMeta = []; // { line, firstWord, words, text }
 
-  const allowLower = new Set((profile.allowNames || []).map((n) => n.toLowerCase()));
+  const allowLower = new Set([
+    ...(profile.allowNames || []).map((n) => n.toLowerCase()),
+    ...allowPhrases,
+  ]);
 
   for (const p of paragraphs) {
     const pWords = countWords(p.text);
     paraLens.push(pWords);
-    const isDial = hasDialogue(p.text);
+    const hasSingle = hasSingleDialogue(p.text);
+    const hasDouble = hasDoubleDialogue(p.text);
+    const isDial = hasSingle || hasDouble;
     if (isDial) dialogueParas++;
+    if (hasSingle) singleQuoteParas++;
+    if (hasDouble) doubleQuoteParas++;
 
     const sents = splitSentences(p.text);
     if (sents.length <= 1) singleSentParas++;
@@ -299,9 +389,21 @@ function analyzeFile(filePath, profile) {
     if (/!/.test(narr)) exclamNarr.push({ line: p.line, text: snippet(p.text) });
     else if (/!/.test(p.text)) exclamDial.push({ line: p.line, text: snippet(p.text) });
 
+    // Locale spelling drift (narration only)
+    if (profile.locale === 'UK' || profile.locale === 'US') {
+      const wrongRx = profile.locale === 'UK' ? US_SPELLING_RE : UK_SPELLING_RE;
+      wrongRx.lastIndex = 0;
+      let lm;
+      while ((lm = wrongRx.exec(narr)) !== null) {
+        if (!isAllowed(lm[0], allowPhrases)) {
+          localeDriftHits.push({ line: p.line, word: lm[0] });
+        }
+      }
+    }
+
     // Italic thought spans (*...* of 4+ words)
     for (const m of p.text.matchAll(/(?<!\*)\*([^*\n]+)\*(?!\*)/g)) {
-      if (countWords(m[1]) >= 4) {
+      if (countWords(m[1]) >= 4 && !isAllowed(m[0], allowPhrases)) {
         italicSpans.push({ line: p.line, match: snippet(m[0], 60) });
       }
     }
@@ -311,6 +413,7 @@ function analyzeFile(filePath, profile) {
       rx.lastIndex = 0;
       let m;
       while ((m = rx.exec(p.text)) !== null) {
+        if (isAllowed(m[0], allowPhrases)) continue;
         fix.push({ line: p.line, kind: label, detail: `"${m[0]}" — ${snippet(p.text, 65)}` });
       }
     }
@@ -320,6 +423,7 @@ function analyzeFile(filePath, profile) {
       rx.lastIndex = 0;
       let m;
       while ((m = rx.exec(narr)) !== null) {
+        if (isAllowed(m[0], allowPhrases)) continue;
         fix.push({ line: p.line, kind: label, detail: `"${m[0]}" — ${snippet(p.text, 65)}` });
       }
     }
@@ -355,8 +459,9 @@ function analyzeFile(filePath, profile) {
 
     // Participial openers on narrative sentences (even inside mixed dialogue paragraphs)
     for (const ns of splitSentences(narr)) {
-      const cleaned = ns.replace(/^[*_‘“"(\s]+/, '');
-      if (PARTICIPIAL_OPENER.test(cleaned)) {
+      const cleaned = ns.replace(/^[*_‘“"'(\s]+/, '');
+      const pm = cleaned.match(PARTICIPIAL_OPENER);
+      if (pm && !NON_PARTICIPLE_ING.has(pm[1].toLowerCase())) {
         participialHits.push({ line: p.line, text: snippet(cleaned, 65) });
       }
     }
@@ -364,7 +469,7 @@ function analyzeFile(filePath, profile) {
     // Narrative sentence rhythm & openers
     if (!isDial) {
       for (const s of sents) {
-        const cleaned = s.replace(/^[*_‘“"(\s]+/, '');
+        const cleaned = s.replace(/^[*_‘“"'(\s]+/, '');
         const firstWord = (cleaned.match(/^([A-Za-z]+)/) || [])[1]?.toLowerCase() || '';
         const wc = countWords(s);
         narrSentenceMeta.push({ line: p.line, firstWord, words: wc, text: s });
@@ -372,14 +477,41 @@ function analyzeFile(filePath, profile) {
     }
   }
 
-  // Exclamations
-  for (const hit of exclamNarr) {
-    fix.push({ line: hit.line, kind: 'exclamation', detail: `Exclamation in narration (baseline 0.0/1k): "${hit.text}"` });
-  }
-  if (exclamDial.length > 0 && profile.per1kLimits.exclamations === 0) {
+  // Exclamations (respect calibrated per1kLimits.exclamations)
+  const exclamLimit = profile.per1kLimits.exclamations ?? 0;
+  const totalExclams = exclamNarr.length + exclamDial.length;
+  if (exclamLimit === 0) {
+    for (const hit of exclamNarr) {
+      if (!isAllowed('exclamation', allowPhrases)) {
+        fix.push({ line: hit.line, kind: 'exclamation', detail: `Exclamation in narration (baseline 0.0/1k): "${hit.text}"` });
+      }
+    }
     for (const hit of exclamDial.slice(0, 5)) {
       watch.push({ line: hit.line, kind: 'exclamation-dialogue', detail: `Exclamation in dialogue (baseline 0.0/1k): "${hit.text}"` });
     }
+  } else if (totalExclams * per1k > exclamLimit) {
+    watch.push({
+      line: (exclamNarr[0] || exclamDial[0]).line,
+      kind: 'exclamation-density',
+      detail: `${totalExclams} exclamations (${(totalExclams * per1k).toFixed(1)}/1k; limit ${exclamLimit}/1k)`,
+    });
+  }
+
+  // Dialogue quote style consistency
+  if (profile.dialogueQuotes === 'single' && doubleQuoteParas >= 2) {
+    watch.push({ line: 0, kind: 'quote-style', detail: `${doubleQuoteParas} paragraphs use double quotes (profile expects single quotes)` });
+  } else if (profile.dialogueQuotes === 'double' && singleQuoteParas >= 2) {
+    watch.push({ line: 0, kind: 'quote-style', detail: `${singleQuoteParas} paragraphs use single quotes (profile expects double quotes)` });
+  }
+
+  // Locale spelling drift
+  if (localeDriftHits.length >= 2) {
+    const sample = localeDriftHits.slice(0, 6).map((h) => `L${h.line}(${h.word})`).join(', ');
+    watch.push({
+      line: localeDriftHits[0].line,
+      kind: 'locale-drift',
+      detail: `${localeDriftHits.length} non-${profile.locale} spellings: ${sample}`,
+    });
   }
 
   // Italic thought spans
@@ -396,7 +528,7 @@ function analyzeFile(filePath, profile) {
   const ellipRate = ellipses * per1k;
 
   if (emRate > profile.per1kLimits.emDashes) {
-    watch.push({ line: 0, kind: 'em-dash-density', detail: `${emDashes} em-dashes (${emRate.toFixed(1)}/1k; limit ${profile.per1kLimits.emDashes}/1k, baseline 0.2/1k)` });
+    watch.push({ line: 0, kind: 'em-dash-density', detail: `${emDashes} em-dashes (${emRate.toFixed(1)}/1k; limit ${profile.per1kLimits.emDashes}/1k)` });
   } else if (totalDashRate > profile.per1kLimits.totalDashes) {
     watch.push({ line: 0, kind: 'dash-density', detail: `${emDashes + enDashes} dashes (${totalDashRate.toFixed(1)}/1k; limit ${profile.per1kLimits.totalDashes}/1k)` });
   }
@@ -419,7 +551,7 @@ function analyzeFile(filePath, profile) {
     const counts = new Map();
     for (const h of lyHits) counts.set(h.word, (counts.get(h.word) || 0) + 1);
     const top = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([w, c]) => `${w}×${c}`).join(', ');
-    watch.push({ line: lyHits[0].line, kind: 'adverb-density', detail: `${lyHits.length} -ly adverbs (${(lyHits.length * narrPer1k).toFixed(1)}/1k narr; limit ${profile.per1kLimits.lyAdverbs}, baseline 5.1): ${top}` });
+    watch.push({ line: lyHits[0].line, kind: 'adverb-density', detail: `${lyHits.length} -ly adverbs (${(lyHits.length * narrPer1k).toFixed(1)}/1k narr; limit ${profile.per1kLimits.lyAdverbs}): ${top}` });
   }
 
   if (weakTagHits.length * per1k > profile.per1kLimits.weakDialogueTags && weakTagHits.length >= 2) {
@@ -479,7 +611,6 @@ function analyzeFile(filePath, profile) {
     const win = paragraphs.slice(i, i + 3);
     const counts = new Map();
     for (const p of win) {
-      // ignore capitalized words mid-sentence or proper nouns by checking all occurrences lowercase
       for (const m of stripDialogue(p.text).matchAll(/\b([a-z]{7,})\b/g)) {
         const w = m[1];
         if (ECHO_STOPWORDS.has(w) || allowLower.has(w)) continue;
@@ -504,13 +635,24 @@ function analyzeFile(filePath, profile) {
   const singlePct = (100 * singleSentParas) / Math.max(paragraphs.length, 1);
   const dialPct = (100 * dialogueParas) / Math.max(paragraphs.length, 1);
 
+  if (allSentLens.length >= 20) {
+    const [shortMin, shortMax] = profile.sentenceWords.shortPctTarget || [];
+    const [longMin, longMax] = profile.sentenceWords.longPctTarget || [];
+    if (shortMin != null && (shortPct < shortMin || shortPct > shortMax)) {
+      watch.push({ line: 0, kind: 'short-sentence-mix', detail: `Short sentences (<=6w) at ${shortPct.toFixed(1)}% (target ${shortMin}–${shortMax}%)` });
+    }
+    if (longMin != null && (longPct < longMin || longPct > longMax)) {
+      watch.push({ line: 0, kind: 'long-sentence-mix', detail: `Long sentences (>=25w) at ${longPct.toFixed(1)}% (target ${longMin}–${longMax}%)` });
+    }
+  }
+
   if (paraMed > profile.paragraphWords.maxMedian) {
     watch.push({ line: 0, kind: 'heavy-paragraphs', detail: `Median paragraph is ${paraMed.toFixed(0)}w (target <=${profile.paragraphWords.maxMedian}w, baseline ${profile.paragraphWords.baselineMedian}w)` });
   }
   if (totalWords < profile.sceneWords.min) {
-    watch.push({ line: 0, kind: 'short-scene', detail: `${totalWords}w (scene min ${profile.sceneWords.min}w, target ~${profile.sceneWords.target}w)` });
+    watch.push({ line: 0, kind: 'short-scene', detail: `${totalWords}w (chapter min ${profile.sceneWords.min}w, target ~${profile.sceneWords.target}w)` });
   } else if (totalWords > profile.sceneWords.max) {
-    watch.push({ line: 0, kind: 'long-scene', detail: `${totalWords}w (scene max ${profile.sceneWords.max}w — consider splitting)` });
+    watch.push({ line: 0, kind: 'long-scene', detail: `${totalWords}w (chapter max ${profile.sceneWords.max}w — consider splitting)` });
   }
 
   fix.sort((a, b) => a.line - b.line);
@@ -533,7 +675,7 @@ function analyzeFile(filePath, profile) {
       lyPer1k: Number((lyHits.length * narrPer1k).toFixed(1)),
       filterPer1k: Number((filterHits.length * narrPer1k).toFixed(1)),
       emDashPer1k: Number(emRate.toFixed(1)),
-      exclamations: exclamNarr.length + exclamDial.length,
+      exclamations: totalExclams,
     },
   };
 }
@@ -570,21 +712,24 @@ function printReport(res, profile) {
 const args = process.argv.slice(2);
 let jsonMode = false;
 let profilePath = null;
+let tastePath = null;
 const files = [];
 
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--json') jsonMode = true;
   else if (args[i] === '--profile' && args[i + 1]) { profilePath = args[++i]; }
+  else if (args[i] === '--taste' && args[i + 1]) { tastePath = args[++i]; }
   else files.push(args[i]);
 }
 
 if (!files.length) {
-  console.error('Usage: node scripts/prose-check.mjs <scene.md> [...] [--profile path.json] [--json]');
+  console.error('Usage: node scripts/prose-check.mjs <chapter.md> [...] [--profile path.json] [--taste path.md] [--json]');
   process.exit(2);
 }
 
 const profile = loadProfile(profilePath);
-const results = files.map((f) => analyzeFile(f, profile));
+const allowPhrases = loadTasteAllows(tastePath, profilePath);
+const results = files.map((f) => analyzeFile(f, profile, allowPhrases));
 
 if (jsonMode) {
   console.log(JSON.stringify(results, null, 2));

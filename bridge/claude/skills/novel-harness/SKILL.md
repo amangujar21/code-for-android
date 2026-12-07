@@ -1,6 +1,6 @@
 ---
 name: novel-harness
-description: Create a novel project from the bundled Novel Harness (scene-by-scene drafting with /scene, /fix, /options, /ledger and /cold-read, a voice bible and a local prose checker), or update the harness files in an existing one. Use when the user asks for the novel harness, a scene-based novel project, or "/novel-harness My Title".
+description: Create a novel project from the bundled Novel Harness (chapter-by-chapter drafting with /scene, /fix, /options, /ledger and /cold-read, one .md file per chapter, a voice bible, a continuity ledger, a timeline and a local prose checker), or update the harness files in an existing one. Use when the user asks for the novel harness, a chapter-based novel project, or "/novel-harness My Title".
 argument-hint: [title or folder] [update]
 ---
 
@@ -28,7 +28,7 @@ Then, if the user already said something about the book (idea, setting, characte
 
 ## Update an existing project
 
-A harness project has `novel/bible/` and `scripts/prose-check.mjs`. If the folder is one, or the user said "update", replace only the harness's own files and never touch `novel/` (the bible, cards and scenes are the author's):
+A harness project has `novel/bible/` and `scripts/prose-check.mjs`. If the folder is one, or the user said "update", replace only the harness's own files and never touch `novel/` (the bible, cards and chapters are the author's):
 
 ```bash
 T=/opt/code-bridge/app/claude/templates/novel-harness
@@ -45,5 +45,5 @@ Say which files changed. If the user edited `CLAUDE.md` or a command themselves,
 Tell the user, briefly:
 
 - The harness commands (`/scene`, `/fix`, `/options`, `/ledger`, `/cold-read`) and its `CLAUDE.md` load only in a session opened **in the project folder**: start a new session there (New session, pick the folder). This session won't have them.
-- The daily loop: fill in `premise.md` and `cast.md`, write a card in `novel/cards/` from `_template.md`, run `/scene novel/cards/001_slug.md`, then `/ledger` once the scene is approved, and start a fresh session between scenes.
+- The daily loop: fill in `premise.md` and `cast.md`, write a card in `novel/cards/` from `_template.md`, run `/scene novel/cards/001_slug.md` (writes `novel/chapters/001_slug.md`), then `/ledger` once the chapter is approved, and `/clear` between chapters. Run `node scripts/build-manuscript.mjs` anytime to stitch `novel/chapters/*.md` into `novel/manuscript.md`.
 - `voice.md` and `voice-profile.json` are calibrated to *No Good Deed*. To match their own book, they can replace the samples in `voice.md` and re-measure the profile: `python3 scripts/calibrate.py <book.epub or folder> --write novel/bible/voice-profile.json`.

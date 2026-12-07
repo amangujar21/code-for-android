@@ -1,7 +1,8 @@
-# Scene [NNN]: [Short Slug]
+# Chapter [NNN]: [Short Slug]
 
+- **File:** `novel/chapters/NNN_slug.md` (or `append to novel/chapters/NNN_slug.md` for a multi-scene chapter)
 - **POV:** [Character]
-- **Where / When:** [Exact location, time of day, weather/light if it matters]
+- **Where / When:** [Exact location, day, time of day, weather/light if it matters]
 - **Present:** [Character names only]
 - **Enters wanting:** [Concrete goal at line 1]
 - **Obstacle / Friction:** [What resists or complicates]
