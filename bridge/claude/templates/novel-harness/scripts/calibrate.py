@@ -45,6 +45,24 @@ def strip_dialogue(text: str) -> str:
     return out
 
 
+# Words and sentences are counted exactly as prose-check.mjs counts them, so the targets written here are the
+# ones the checker measures against.
+WORD_RE = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?")
+ABBREV_RE = re.compile(r'\b(Mr|Mrs|Ms|Dr|St|Jr|Sr|Lt|Sgt|Capt|Gen|Col|Prof|No|vs)\.')
+AMPM_RE = re.compile(r'\b([ap])\.m\.', re.I)
+
+
+def count_words(text: str) -> int:
+    return len(WORD_RE.findall(text))
+
+
+def split_sentences(paragraph: str):
+    """prose-check.mjs splitSentences: abbreviations kept, split after . ! ? and a closing quote."""
+    protected = AMPM_RE.sub(r'\1<DOT>m<DOT>', ABBREV_RE.sub(r'\1<DOT>', paragraph))
+    parts = re.split(r'(?<=[.!?])["”’\']?\s+', protected)
+    return [s.replace('<DOT>', '.').strip() for s in parts if re.search(r'\w', s)]
+
+
 def load_epub_chapters(epub_path: Path):
     chapters = []
     with zipfile.ZipFile(epub_path) as z:
@@ -76,7 +94,7 @@ def load_epub_chapters(epub_path: Path):
                 for p in re.findall(r'<p[^>]*>(.*?)</p>', b, re.S | re.I)
             ]
             paras = [p for p in paras if p]
-            wc = sum(len(p.split()) for p in paras)
+            wc = sum(count_words(p) for p in paras)
             if wc >= 400:
                 chapters.append(paras)
     return chapters
@@ -94,10 +112,10 @@ def load_text_chapters(target: Path):
         paras = []
         for block in re.split(r'\n\s*\n', raw):
             block = block.strip()
-            if not block or block.startswith('#') or re.match(r'^[-*_]{3,}$', block):
+            if not block or block.startswith('#') or re.match(r'^(?:[-*_]\s*){3,}$', block):
                 continue
             paras.append(re.sub(r'\s+', ' ', block))
-        wc = sum(len(p.split()) for p in paras)
+        wc = sum(count_words(p) for p in paras)
         if wc >= 100:
             chapters.append(paras)
     return chapters
@@ -106,26 +124,20 @@ def load_text_chapters(target: Path):
 def analyze(chapters, source_label: str):
     if not chapters:
         raise ValueError('No prose chapters found to calibrate from.')
-    chapter_wcs = [sum(len(p.split()) for p in ch) for ch in chapters]
+    chapter_wcs = [sum(count_words(p) for p in ch) for ch in chapters]
     all_paras = [p for ch in chapters for p in ch]
     all_text = '\n'.join(all_paras)
-    word_rx = re.compile(r"[A-Za-z0-9]+(?:['’][A-Za-z0-9]+)?")
-    words = word_rx.findall(all_text)
-    total_words = len(words)
+    total_words = count_words(all_text)
     per1k = 1000 / max(total_words, 1)
 
     narr_text = '\n'.join(strip_dialogue(p) for p in all_paras)
-    narr_words = word_rx.findall(narr_text)
+    narr_words = WORD_RE.findall(narr_text)
     narr_per1k = 1000 / max(len(narr_words), 1)
 
-    sents = [
-        s.strip()
-        for s in re.split(r'(?<=[.!?])["”’]?\s+', all_text)
-        if re.search(r'\w', s)
-    ]
-    sent_lens = [len(s.split()) for s in sents]
-    para_lens = [len(p.split()) for p in all_paras]
-    single_pct = 100 * sum(1 for p in all_paras if len(re.findall(r'[.!?]+', p)) <= 1) / len(all_paras)
+    para_sents = [split_sentences(p) for p in all_paras]
+    sent_lens = [count_words(s) for sents in para_sents for s in sents]
+    para_lens = [count_words(p) for p in all_paras]
+    single_pct = 100 * sum(1 for sents in para_sents if len(sents) <= 1) / len(all_paras)
 
     sq_dial = sum(1 for p in all_paras if '‘' in p or STRAIGHT_SINGLE_QUOTE_RE.search(p))
     dq_dial = sum(1 for p in all_paras if '"' in p or '“' in p)

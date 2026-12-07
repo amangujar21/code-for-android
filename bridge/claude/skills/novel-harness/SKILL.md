@@ -36,9 +36,10 @@ cp "$T/CLAUDE.md" "$T/README.md" "$DEST/"
 mkdir -p "$DEST/.claude/commands" "$DEST/scripts"
 cp -R "$T/.claude/commands/." "$DEST/.claude/commands/"
 cp -R "$T/scripts/." "$DEST/scripts/"
+[ -f "$DEST/novel/bible/craft.md" ] || cp "$T/novel/bible/craft.md" "$DEST/novel/bible/"
 ```
 
-Say which files changed. If the user edited `CLAUDE.md` or a command themselves, ask before replacing it (compare with `diff` first).
+Say which files changed. If the user edited `CLAUDE.md` or a command themselves, ask before replacing it (compare with `diff` first). Since 0.7.7 the craft rules live in `novel/bible/craft.md` instead of `CLAUDE.md`: if the project's old `CLAUDE.md` has a `## Craft Rules` section that differs from the template's `craft.md`, carry the user's rules into their new `craft.md` before replacing `CLAUDE.md`.
 
 ## Finish
 
@@ -46,4 +47,4 @@ Tell the user, briefly:
 
 - The harness commands (`/scene`, `/fix`, `/options`, `/ledger`, `/cold-read`) and its `CLAUDE.md` load only in a session opened **in the project folder**: start a new session there (New session, pick the folder). This session won't have them.
 - The daily loop: fill in `premise.md` and `cast.md`, write a card in `novel/cards/` from `_template.md`, run `/scene novel/cards/001_slug.md` (writes `novel/chapters/001_slug.md`), then `/ledger` once the chapter is approved, and `/clear` between chapters. Run `node scripts/build-manuscript.mjs` anytime to stitch `novel/chapters/*.md` into `novel/manuscript.md`.
-- `voice.md` and `voice-profile.json` are calibrated to *No Good Deed*. To match their own book, they can replace the samples in `voice.md` and re-measure the profile: `python3 scripts/calibrate.py <book.epub or folder> --write novel/bible/voice-profile.json`.
+- The voice is set up for an unsentimental close-third thriller: `craft.md` holds the craft rules, `voice.md` original sample passages, and `voice-profile.json` limits measured from a published thriller. To match their own book, they can rewrite `craft.md`, replace the samples in `voice.md`, and re-measure the profile: `python3 scripts/calibrate.py <book.epub or folder> --write novel/bible/voice-profile.json`.

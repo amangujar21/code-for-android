@@ -1,6 +1,6 @@
 # Chapter [NNN]: [Short Slug]
 
-- **File:** `novel/chapters/NNN_slug.md` (or `append to novel/chapters/NNN_slug.md` for a multi-scene chapter)
+- **File:** `novel/chapters/NNN_slug.md` (for the next scene of a chapter already drafted: `append to novel/chapters/NNN_slug.md`, then `/scene <card> --append novel/chapters/NNN_slug.md`)
 - **POV:** [Character]
 - **Where / When:** [Exact location, day, time of day, weather/light if it matters]
 - **Present:** [Character names only]

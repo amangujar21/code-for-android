@@ -87,8 +87,22 @@
 
     /** Temporary chat on, then the model and thinking level (null leaves one as it is). */
     async prepare(model, thinking) {
-      const temp = [...document.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Turn on temporary chat');
-      if (temp) { press(temp); await sleep(800); }
+      // Fail closed: without a temporary chat the whole brief (premise, cast, voice) and the chapter would be
+      // saved to the account's Gemini history. The switch is only recognised by its (English) label.
+      const tempSwitch = () => [...document.querySelectorAll('button[aria-label]')]
+        .find((b) => /temporary chat/i.test(b.getAttribute('aria-label')));
+      const offersTurnOn = (b) => /^turn on temporary chat$/i.test(b?.getAttribute('aria-label') ?? '');
+      let pressed = false;
+      if (offersTurnOn(tempSwitch())) {
+        press(tempSwitch());
+        pressed = true;
+        for (let i = 0; i < 20 && offersTurnOn(tempSwitch()); i++) await sleep(200);
+      }
+      const after = tempSwitch();
+      const temporary = after ? !offersTurnOn(after) : pressed;
+      if (!temporary) {
+        return { error: 'ui', message: 'could not turn on Gemini\'s temporary chat, so nothing was sent (the brief and the chapter would otherwise be saved to your Gemini history)' };
+      }
       if (model) {
         if (!(await openMenu())) return { error: 'ui', message: 'could not open the Gemini model picker' };
         const want = model.toLowerCase();
@@ -117,7 +131,7 @@
       await closeMenu();
       if (model && now?.model?.toLowerCase() !== model.toLowerCase()) return { error: 'ui', message: `Gemini stayed on ${now?.model}` };
       if (thinking && now?.thinking?.toLowerCase() !== thinking.toLowerCase()) return { error: 'ui', message: `Gemini stayed on ${now?.thinking} thinking` };
-      return { ok: true, model: now?.model ?? null, thinking: now?.thinking ?? null, temporary: !!temp };
+      return { ok: true, model: now?.model ?? null, thinking: now?.thinking ?? null, temporary };
     },
 
     async send(prompt) {

@@ -11,7 +11,7 @@ Perform a cold read of: `$ARGUMENTS`.
 
 ## Rules
 1. **Read prose only.** Do NOT read `novel/bible/premise.md`, `novel/cards/*`, `ledger.md`, or any outline. Read only `novel/bible/voice.md`, `novel/bible/taste.md`, and the chapter file(s) listed in `$ARGUMENTS`.
-2. Run `node scripts/prose-check.mjs` across the listed files first so you don't waste critique on things the script already catches.
+2. Run `node scripts/prose-check.mjs` across the listed files first so you don't waste critique on things the script already catches. Then run `node scripts/prose-check.mjs --book` (all chapters so far; it prints only phrases and habits, no plot) and include the recurring phrases and same-shaped endings it finds: tics that build up across chapters are what a reader of the whole book notices first.
 3. Critique only what a script cannot catch, citing exact `file:line` references:
    - **Explained subtext:** lines where the narration spells out a motive, threat, or emotion that the dialogue or action already showed.
    - **AI cadence & habits:** repeated emotional beats, neat symmetrical phrasing, overly cooperative dialogue, or paragraphs that summarize a moment instead of dramatizing it.

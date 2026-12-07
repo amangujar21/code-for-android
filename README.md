@@ -62,19 +62,23 @@ Setup also installs a skill into Claude's `~/.claude` (sources in `bridge/claude
 
 - `/novel-harness [title]` creates a project from the Novel Harness (`bridge/claude/templates/novel-harness`):
   chapter-by-chapter drafting (one `.md` file per chapter in `novel/chapters/`), with a voice bible,
-  a split current-state/threads continuity ledger, a timeline, a local prose checker (`taste.md` `ALLOW:`-aware),
-  and a manuscript builder (`scripts/build-manuscript.mjs`). Put it in phone storage so Obsidian can open it.
+  your own craft rules (`novel/bible/craft.md`), a split current-state/threads continuity ledger, a timeline,
+  a local prose checker that enforces the quoted phrases in `taste.md` `NEVER:` rules (and `--book` for tics
+  that recur across chapters), and a manuscript builder (`scripts/build-manuscript.mjs`). Put it in phone
+  storage so Obsidian can open it.
   Its own commands (`/scene`, `/fix`, `/options`, `/ledger`, `/cold-read`) load in sessions opened in that folder.
   `/novel-harness <folder> update` refreshes the harness files and leaves `novel/` alone.
 
-`/scene` has **Gemini write the draft** and Claude only runs the checker and fixes flagged lines, so the
-prose comes out of Google's quota rather than Claude's. Two writers:
+`/scene` has **Gemini write the draft**; Claude reads it once against the continuity ledger, runs the
+checker and fixes what either finds with line edits, so the prose comes out of Google's quota rather than
+Claude's. `/scene <card> --append <chapter>` adds the next scene to a chapter. Two writers:
 
 - **Gemini** (default): every Claude session has a `gemini` write tool (an in-process MCP server in the
   bridge). It asks the app, over its bridge connection, to have Gemini write the reply on your **Gemini chat
   limits**, and saves it to a file; Claude only sees a one-line summary. The app drives the Gemini web app
   in a hidden 1x1 px WebView, signed in with the phone's own Google account: nothing opens on screen, and
-  each draft is a temporary chat (kept out of your history). Pick the model (`auto`, `hydrogen`, `neon`,
+  each draft is a temporary chat (kept out of your history; if the app can't turn temporary chat on, it
+  sends nothing and the tool reports why). Pick the model (`auto`, `hydrogen`, `neon`,
   `carbon`) and thinking level (`low`, `medium`, `high`), or keep Gemini's. The first time, the app asks
   you to pick the Google account and allow it once, and to let it **display over other apps** (a 1x1 px
   window that keeps the writer running while you use another app); after that, sessions renew themselves.

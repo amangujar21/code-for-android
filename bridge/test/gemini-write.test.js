@@ -56,6 +56,10 @@ test('gemini-draft builds the brief from the bible and hands it to gemini-write'
   cpSync(harness, project, { recursive: true });
   writeFileSync(path.join(project, 'novel/chapters/001_first.md'), 'Old line.\nLast line of chapter one.\n');
   writeFileSync(path.join(project, 'novel/cards/002_next.md'), 'Goal: the second chapter.\n');
+  // One real entry each: sections the author has not filled in are left out of the brief.
+  writeFileSync(path.join(project, 'novel/bible/taste.md'), '- NEVER: "smirked"\n');
+  writeFileSync(path.join(project, 'novel/bible/ledger.md'), '## Current State\n- **Mara** `(C001)` Lisbon.\n');
+  writeFileSync(path.join(project, 'novel/bible/timeline.md'), '- **C001** | Day 1 | Lisbon | Arrives.\n');
   const draft = (args) => spawnSync(process.execPath, ['scripts/gemini-draft.mjs', ...args], {
     cwd: project, encoding: 'utf8', env: { ...env, GEMINI_WRITE: tool },
   });

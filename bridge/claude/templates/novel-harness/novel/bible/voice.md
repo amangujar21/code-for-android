@@ -1,6 +1,11 @@
 # Voice Anchor
 
-Reference passages from *No Good Deed* (114,669 words analysed). Match this cadence, restraint, and register — do not imitate via melodrama or purple prose.
+Match this cadence, restraint, and register — do not imitate via melodrama or purple prose.
+
+<!-- The numbers below were measured from a published thriller (114,669 words; see voice-profile.json). The
+three passages are original, written to that profile. Replace them with ~600 words of your own book, or of
+the book whose voice you are matching (keep copied pages in your own project, not in a shared template), and
+re-measure the profile with scripts/calibrate.py. -->
 
 ## Mechanics at a Glance
 - **POV / Tense:** Close third-person past. Free indirect discourse for thought — **no italicised internal monologue**.
@@ -12,46 +17,50 @@ Reference passages from *No Good Deed* (114,669 words analysed). Match this cade
 ---
 
 ## Sample 1 — Character & Interiority
-> The Dane was no Dane. At least, as far as he knew. He had been born somewhere, of course. Even he – who had no wish to be human – could not deny the immutable facts of biology. So, technically, that somewhere could have been Denmark, and yet he could never be sure. By the time he had a sense of identity, he was being raised by an uncle whose existence had only been apparent when that boy had been standing for the first time on the porch of a cabin.
+> Kessler kept no photographs. A photograph was a record, and a record was something another person could read. He had learned that early, in a children’s home outside Graz, where the staff filed everything and the boys learned to say nothing worth filing.
 >
-> Nationalities were for other people, he had learned later at the orphanage. Nuns had smiled in polite, knowing ways as they had filled in official paperwork that should have been completed by blood relatives. Before his voice had broken, he had been given a new name that was not his own; he had lived a life on paper that was not his own.
+> He owned two suits, both grey, bought off the peg in different cities. He could pack in four minutes. He had timed it once, years ago, and had not needed to time it since.
 >
-> She had insisted he choose a name for himself, a name to think of himself by and known to no one else.
+> People assumed the habits came from fear. He had never corrected them. Every object he owned was a decision he would have to make again later, at a worse moment, with less time.
 >
-> That name was him from then on.
+> So he made fewer of them.
 >
-> He had become that name and what it embodied.
+> He slept well enough.
 
 ## Sample 2 — Clipped Dialogue & Pressure
-> ‘Now I know why Sorrentino sent you here,’ Conti said. ‘He’s sick of your mouth – and that’s all you are. Just a big mouth without a gun surrounded by seven guns. Sorry, eight including the one you brought in here. And guess what: you’re a lot bigger of a target than a paper bag.’
+> ‘You’re late,’ Brandt said.
 >
-> ‘Wrong again,’ Victor said.
+> ‘Traffic.’
 >
-> ‘What about this time?’
+> ‘There isn’t any traffic. It’s four in the morning.’
 >
-> ‘Nine.’
+> ‘Then I was careful.’ Kessler pulled out the chair opposite and sat without being asked. The table was bolted to the floor. The chair was not. He noted that, and noted the man by the door noting it.
 >
-> ‘Nine what?’
+> Brandt slid a folder across. ‘Two names. One of them sold us out in Antwerp.’
 >
-> ‘There are nine guns around this pool. You’re failing to count the one I have on me.’
+> ‘And the other?’
 >
-> Conti laughed and gestured towards the pool. ‘Your gun is over there, remember?’
+> ‘Is the reason we know.’
 >
-> ‘That’s right,’ Victor said. ‘One of the two guns I brought with me is over by the pool.’
+> ‘Which is which?’
 >
-> ‘Nice try. My guy searched you.’
+> ‘That’s what I’m paying you for.’
 >
-> ‘You’re amateurs,’ Victor reminded him.
+> Kessler left the folder closed. ‘Paying me to find out, or to agree with what you’ve already decided?’
 >
-> The Italian, jaw flexing, stared.
+> Brandt smiled the way people smile at a dog that has learned a trick it shouldn’t know.
 
 ## Sample 3 — Tactical Action & Cause-and-Effect
-> Amateurs to a man, Conti’s crew were slow to react and as ineffectual in their response as their boss had been. None of the four so much as had a gun drawn, let alone raised, by the time Conti broke the surface of the water and Victor aimed the Italian’s weapon in the direction of the closest, most immediate threat: the guy on a sun lounger.
+> The first man came through the door the way men do when they expect a room to be empty: upright, weapon low, eyes on the far wall.
 >
-> A comfortable piece of furniture, richly cushioned, the lounger was low to the ground, which, combined with the fact the guy had been slouched, meant he had to go through several distinct steps before he could be any threat at all. He had to lean forward to bring his head back over his hips, position his feet so they were under his knees, and use his left hand as an anchor on the lounger. All before beginning to rise. Which he had to do to get to the shotgun from the neighbouring lounger.
+> Kessler was behind the door.
 >
-> Giving Victor a couple of extra seconds in which to continue the arc of his turn to execute the two guys sitting on chairs at a table, who were quicker to rise but made the mistake of doing so before drawing their weapons.
+> He let it swing back against his shoulder, then drove it shut on the second man’s forearm. The pistol in that hand hit the tiles and spun under the radiator, where nobody was going to reach it in the next ten seconds.
 >
-> A double-tap in each of their heads dropped them back into the chairs.
+> The first man had to turn. That meant planting his left foot, pivoting on it, and bringing the rifle round through ninety degrees with the sling snagging on his elbow. Three movements. A second and a half, perhaps.
 >
-> One tipped forward onto the tabletop while the other slid off his chair and ended up between the table legs.
+> Kessler needed less. He closed the distance in two steps, caught the barrel in his left hand and pushed it at the ceiling as the man fired. Plaster came down like flour.
+>
+> He hit him twice under the ear with the heel of his right hand. The man’s knees went.
+>
+> In the doorway, the second man was feeling under the radiator with the wrong hand.

@@ -14,5 +14,5 @@ Make targeted, minimal edits to `$ARGUMENTS`.
    - `WATCH` items are advisory. Touch one only if the author's notes point at it or the line clearly reads synthetic, and say which ones you left.
    - Leave untouched paragraphs intact — never regenerate the whole chapter.
 5. Re-run `node scripts/prose-check.mjs <chapter-file>` once to verify.
-6. **Capture taste:** if the author's notes express a reusable preference (not a one-off), append one terse `NEVER/PREFER/ALLOW` line to `novel/bible/taste.md`. Merge with an existing line rather than duplicating.
+6. **Capture taste:** if the author's notes express a reusable preference (not a one-off), append one terse `NEVER/PREFER/ALLOW` line to `novel/bible/taste.md`. Merge with an existing line rather than duplicating. When the preference is about exact words, put them in double quotes (`- NEVER: "smirked" — ...`, `- ALLOW: "gaze flicked" — ...`): the checker then flags or allows them by itself. If the checker printed a note about a `taste.md` line, fix that line.
 7. Reply concisely with the lines changed, any taste line added, and the updated checker summary.

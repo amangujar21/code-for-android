@@ -57,7 +57,9 @@ export class GeminiRelay {
 
 const DESCRIPTION = `Have Gemini write a reply, on the user's Gemini chat limits (not Claude's). Runs in the background.
 Reads the prompt from prompt_file, sends it to Gemini in a temporary chat, and writes Gemini's reply to out_file
-(which must not exist yet). Returns only a short summary, never the reply text: read out_file if you need it.
+(which must not exist yet). With append: true, out_file must exist instead, and the reply is added to its end
+after a "---" scene break (the next scene of a chapter). Returns only a short summary, never the reply text:
+read out_file if you need it.
 model: auto, hydrogen (everyday), neon (deeper analysis) or carbon (complex work; Ultra plans only).
 thinking: low, medium or high. Leave either out to keep what Gemini currently has.
 The first use may open a one-time Google account picker in the app.`;
@@ -67,7 +69,8 @@ export async function runGeminiTool(relay, cwd, args) {
   const fail = (text) => ({ content: [{ type: 'text', text: `Gemini writer failed: ${text}` }], isError: true });
   const promptFile = path.resolve(cwd, args.prompt_file);
   const outFile = path.resolve(cwd, args.out_file);
-  if (existsSync(outFile)) return fail(`${args.out_file} already exists; pick another file`);
+  if (args.append && !existsSync(outFile)) return fail(`${args.out_file} does not exist; append adds a scene to an existing chapter`);
+  if (!args.append && existsSync(outFile)) return fail(`${args.out_file} already exists; pick another file, or pass append: true to add a scene to it`);
   let prompt;
   try {
     prompt = (await readFile(promptFile, 'utf8')).trim();
@@ -84,10 +87,16 @@ export async function runGeminiTool(relay, cwd, args) {
   const text = reply.text.trim();
   if (!text) return fail('Gemini returned no text');
   if (reply.words < 80 && LIMIT_RE.test(text)) return fail(`Gemini says: ${text}`);
-  await mkdir(path.dirname(outFile), { recursive: true });
-  await writeFile(outFile, `${text}\n`);
+  if (args.append) {
+    // A blank line before the rule, or Markdown reads the paragraph above it as a heading.
+    const before = (await readFile(outFile, 'utf8')).trimEnd();
+    await writeFile(outFile, `${before}\n\n---\n\n${text}\n`);
+  } else {
+    await mkdir(path.dirname(outFile), { recursive: true });
+    await writeFile(outFile, `${text}\n`);
+  }
   return {
-    content: [{ type: 'text', text: `Wrote ${reply.words} words to ${args.out_file} (Gemini ${reply.label ?? 'app'}, ${reply.seconds}s).` }],
+    content: [{ type: 'text', text: `${args.append ? 'Appended' : 'Wrote'} ${reply.words} words to ${args.out_file} (Gemini ${reply.label ?? 'app'}, ${reply.seconds}s).` }],
   };
 }
 
@@ -100,7 +109,8 @@ export function geminiMcpServer(sdk, relay, cwd) {
     tools: [
       sdk.tool('write', DESCRIPTION, {
         prompt_file: z.string().describe('File holding the prompt (relative to the working directory, or absolute)'),
-        out_file: z.string().describe('File to write Gemini\'s reply to; must not exist'),
+        out_file: z.string().describe('File to write Gemini\'s reply to; must not exist (unless append)'),
+        append: z.boolean().optional().describe('Add the reply to the end of out_file, after a --- scene break; out_file must exist'),
         model: z.enum(GEMINI_MODELS).optional(),
         thinking: z.enum(GEMINI_THINKING).optional(),
         timeout_seconds: z.number().int().min(30).max(1800).optional(),

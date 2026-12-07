@@ -1,10 +1,15 @@
 #!/usr/bin/env node
 /**
  * prose-check.mjs — Zero-dependency prose & voice-drift checker.
- * Calibrated against novel/bible/voice-profile.json and respects ALLOW: rules in novel/bible/taste.md.
+ * Calibrated against novel/bible/voice-profile.json. Follows novel/bible/taste.md: a phrase in double quotes on
+ * a NEVER: line (before any →) is a FIX wherever it appears, one on an ALLOW: line is never flagged.
  *
  * Usage:
  *   node scripts/prose-check.mjs <file1.md> [file2.md ...] [--profile path.json] [--taste path.md] [--json]
+ *   node scripts/prose-check.mjs --book [chapters-dir | files...] [--json]
+ *
+ * --book looks across chapters (default novel/chapters) for what no single chapter shows: phrases that recur
+ * from chapter to chapter, chapter endings that all land the same way, and habits that turn up everywhere.
  */
 
 import fs from 'node:fs';
@@ -74,7 +79,9 @@ const CLICHE_PATTERNS = [
   [/\b(?:mind|thoughts) raced\b/gi, 'stock cliché'],
   [/\badrenaline (?:surged|spiked|flooded|coursed)\b/gi, 'told physiology'],
   [/\b(?:cold|deadly|surgical|clinical|ruthless) precision\b/gi, 'AI cliché'],
-  [/\bthe weight of (?:the|his|her|their|what) \w+/gi, 'abstract filler'],
+  // Abstract weights only: "the weight of the pistol" is the physical detail the voice asks for.
+  [/\bthe (?:full |crushing |sheer )?weight of (?:(?:the|his|her|their|it|its|this|that|all) )?(?:world|silence|words?|moment|decision|choice|truth|guilt|grief|loss|responsibility|expectations?|history|years|past|memor(?:y|ies)|everything|it all|knowing|regret|shame|secrets?|command)\b/gi, 'abstract filler'],
+  [/\bthe weight of what (?:he|she|they|i|we)(?: had|['’]d)? (?:done|seen|said|lost|become|known)\b/gi, 'abstract filler'],
   [/\bcouldn['’]t shake the feeling\b/gi, 'told emotion'],
 ];
 
@@ -93,6 +100,8 @@ const WEAK_TAG_PATTERN = /\b(whispered|murmured|muttered|hissed|growled|purred|s
 
 // Antithesis / "not X, it was Y" LLM crutch (rate-checked)
 const ANTITHESIS_PATTERN = /\b(?:wasn['’]t|weren['’]t|isn['’]t|aren['’]t|not)\s+[^.!?\n]{2,45}(?:,|—|–|\.)\s*(?:it was|they were|he was|she was|but rather|but instead)\b/gi;
+// The fragment form: "Not anger. Something colder."
+const ANTITHESIS_FRAGMENT = /(?:^|[.!?…]\s+)(Not (?:[\w’'-]+ ){0,4}?[\w’'-]+\.\s+(?:Something|Just|Only|Rather|More|Less|It was|This was|That was)\b)/g;
 
 // Participial sentence openers ("Turning, he...", "Gripping the wheel, she...")
 const PARTICIPIAL_OPENER = /^([A-Z][a-z]{2,}ing)\b[^.!?\n]{0,38},/;
@@ -162,7 +171,26 @@ function loadProfile(profilePath) {
   return DEFAULT_PROFILE;
 }
 
-function loadTasteAllows(tastePath, profilePath) {
+// "…", “…”, and single-quoted ‘…’ / '…' in which an apostrophe (didn’t) does not end the quote
+const QUOTED_RE = /"([^"\n]{2,}?)"|“([^”\n]{2,}?)”|‘((?:[^’\n]|’(?=[A-Za-z]))+?)’(?![A-Za-z])|(?<![A-Za-z])'((?:[^'\n]|(?<=[A-Za-z])'(?=[A-Za-z]))+?)'(?![A-Za-z])/g;
+const norm = (s) => s.toLowerCase().replace(/[‘’]/g, "'");
+const quotedPhrases = (text) =>
+  [...text.matchAll(QUOTED_RE)].map((m) => norm((m[1] ?? m[2] ?? m[3] ?? m[4]).trim())).filter((p) => p.length >= 2);
+
+/** A case-insensitive matcher for a taste phrase, whole words at its ends, either apostrophe. */
+function phraseRegex(phrase) {
+  const body = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]").replace(/\s+/g, '\\s+');
+  return new RegExp(`${/^\w/.test(phrase) ? '\\b' : ''}${body}${/\w$/.test(phrase) ? '\\b' : ''}`, 'gi');
+}
+
+/**
+ * The taste rules the checker can act on: { allows, nevers, notes }. ALLOW takes every quoted phrase on its line
+ * (an unquoted line counts as one phrase, with a note). NEVER takes the quoted phrases of the rule itself (before
+ * its " — " commentary) and the "bad" side of each "bad" → "good" example; a NEVER line with nothing quoted is
+ * a rule for the writer and the editor, not for the checker.
+ */
+function loadTaste(tastePath, profilePath) {
+  const empty = { allows: [], nevers: [], notes: [] };
   const candidates = [];
   if (tastePath) {
     candidates.push(tastePath);
@@ -180,31 +208,37 @@ function loadTasteAllows(tastePath, profilePath) {
     try {
       const raw = fs.readFileSync(p, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
       const allows = [];
+      const nevers = [];
+      const notes = [];
       for (const line of raw.split(/\r?\n/)) {
-        const m = line.match(/^\s*[-*]\s*ALLOW\s*:\s*(.+)$/i);
+        const m = line.match(/^\s*[-*]\s*(ALLOW|NEVER)\s*:\s*(.+)$/i);
         if (!m) continue;
-        const body = m[1].trim();
-        // Extract quoted phrases first (e.g. ALLOW: "gaze locked" — reason)
-        const quoted = [...body.matchAll(/["“‘']([^"”’']{2,})["”’']/g)].map((q) => q[1].trim().toLowerCase());
-        if (quoted.length) {
-          allows.push(...quoted);
+        const body = m[2].trim();
+        const head = body.split(/\s+(?:—|--|–)\s+/)[0];
+        if (m[1].toUpperCase() === 'ALLOW') {
+          const quoted = quotedPhrases(body);
+          if (quoted.length) {
+            allows.push(...quoted);
+          } else if (head.trim().length >= 2) {
+            allows.push(norm(head.trim()));
+            notes.push(`taste.md: "ALLOW: ${snippet(body, 50)}" has no quoted phrase, so only the exact words "${head.trim()}" are allowed; quote the words to allow.`);
+          }
         } else {
-          // Fallback: take text before em-dash / double-hyphen commentary
-          const bare = body.split(/\s+(?:—|--|–)\s+/)[0].trim().toLowerCase();
-          if (bare.length >= 2) allows.push(bare);
+          nevers.push(...quotedPhrases(head));
+          for (const ex of body.matchAll(/("[^"\n]{2,}?"|“[^”\n]{2,}?”|‘[^\n]{2,}?’(?![A-Za-z]))\s*(?:→|->)/g)) nevers.push(...quotedPhrases(ex[1]));
         }
       }
-      return allows;
+      return { allows: [...new Set(allows)], nevers: [...new Set(nevers)], notes };
     } catch {
       // fall through
     }
   }
-  return [];
+  return empty;
 }
 
 function isAllowed(text, allowPhrases) {
   if (!allowPhrases.length) return false;
-  const lower = text.toLowerCase();
+  const lower = norm(text);
   return allowPhrases.some((phrase) => lower.includes(phrase));
 }
 
@@ -248,11 +282,11 @@ function hasDialogue(text) {
 function extractParagraphs(rawText) {
   const lines = rawText.replace(/\r\n/g, '\n').split('\n');
   let i = 0;
-  // Skip YAML frontmatter
+  // Skip YAML frontmatter: a closing --- with only key: value / list / indented lines in between. A chapter
+  // that opens on a --- scene break is prose, not frontmatter.
   if (lines[0]?.trim() === '---') {
-    i = 1;
-    while (i < lines.length && lines[i].trim() !== '---') i++;
-    i++;
+    const close = lines.findIndex((l, n) => n > 0 && l.trim() === '---');
+    if (close > 0 && lines.slice(1, close).every((l) => !l.trim() || /^\s*(?:[\w-]+\s*:|-\s|\s)/.test(l))) i = close + 1;
   }
   const paragraphs = [];
   let buf = [];
@@ -273,7 +307,7 @@ function extractParagraphs(rawText) {
       continue;
     }
     // Skip markdown headings, horizontal rules, HTML comments
-    if (/^#{1,6}\s/.test(trimmed) || /^[-*_]{3,}$/.test(trimmed) || /^<!--.*-->$/.test(trimmed)) {
+    if (/^#{1,6}\s/.test(trimmed) || /^(?:[-*_]\s*){3,}$/.test(trimmed) || /^<!--.*-->$/.test(trimmed)) {
       flush();
       continue;
     }
@@ -312,7 +346,9 @@ function snippet(text, maxLen = 78) {
   return t.length <= maxLen ? t : t.slice(0, maxLen - 1) + '…';
 }
 
-function analyzeFile(filePath, profile, allowPhrases = []) {
+function analyzeFile(filePath, profile, taste = { allows: [], nevers: [] }) {
+  const allowPhrases = taste.allows;
+  const neverRegexes = taste.nevers.map((phrase) => [phrase, phraseRegex(phrase)]);
   const raw = fs.readFileSync(filePath, 'utf8');
   const paragraphs = extractParagraphs(raw);
   const fix = [];
@@ -418,6 +454,14 @@ function analyzeFile(filePath, profile, allowPhrases = []) {
       }
     }
 
+    // Phrases the author banned in taste.md (whole paragraph, dialogue included)
+    for (const [phrase, rx] of neverRegexes) {
+      rx.lastIndex = 0;
+      for (const m of p.text.matchAll(rx)) {
+        fix.push({ line: p.line, kind: 'taste NEVER', detail: `"${m[0]}" (taste.md bans "${phrase}") — ${snippet(p.text, 55)}` });
+      }
+    }
+
     // Stated emotions (narration only)
     for (const [rx, label] of STATED_EMOTION_PATTERNS) {
       rx.lastIndex = 0;
@@ -447,6 +491,9 @@ function analyzeFile(filePath, profile, allowPhrases = []) {
     let am;
     while ((am = ANTITHESIS_PATTERN.exec(narr)) !== null) {
       antithesisHits.push({ line: p.line, match: snippet(am[0], 65) });
+    }
+    for (const frag of narr.matchAll(ANTITHESIS_FRAGMENT)) {
+      antithesisHits.push({ line: p.line, match: snippet(frag[1], 65) });
     }
 
     // -ly adverbs (narration only)
@@ -708,28 +755,169 @@ function printReport(res, profile) {
   }
 }
 
+// Words that don't make a phrase distinctive on their own (book mode)
+const BOOK_STOPWORDS = new Set([
+  'a', 'an', 'the', 'and', 'or', 'but', 'if', 'then', 'so', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of',
+  'off', 'on', 'onto', 'out', 'over', 'to', 'up', 'with', 'he', 'she', 'it', 'they', 'them', 'him', 'her', 'his',
+  'its', 'their', 'i', 'me', 'my', 'we', 'us', 'our', 'you', 'your', 'was', 'were', 'is', 'are', 'be', 'been',
+  'had', 'has', 'have', 'did', 'do', 'not', 'no', 'that', 'this', 'there', 'here', 'what', 'which', 'who', 'when',
+  'where', 'than', 'too', 'very', 'just', 'all', 'some', 'one', 'would', 'could', 'should', 'can', 'will', 'said',
+  "didn't", "wasn't", "it's", "he'd", "she'd", "they'd",
+]);
+
+const chapterLabel = (file) => (path.basename(file).match(/^\d+/) || [path.basename(file, '.md')])[0];
+
+/** What no single chapter shows: phrases that recur across chapters, same-shaped endings, habits everywhere. */
+function analyzeBook(files, profile, taste) {
+  const chapters = files
+    .map((f) => ({ label: chapterLabel(f), paragraphs: extractParagraphs(fs.readFileSync(f, 'utf8')) }))
+    .filter((c) => c.paragraphs.length);
+  const watch = [];
+  const words = chapters.reduce((n, c) => n + countWords(c.paragraphs.map((p) => p.text).join('\n')), 0);
+
+  // Phrases: 5 words inside one narrative sentence, at least two of them distinctive, in 3+ chapters.
+  const N = 5;
+  const sentences = chapters.map((c) => c.paragraphs.flatMap((p) =>
+    splitSentences(stripDialogue(p.text)).map((s) => (s.match(/[A-Za-z]+(?:['’][A-Za-z]+)?/g) || []).map(norm))));
+  const where = new Map();
+  sentences.forEach((list, ci) => {
+    for (const ws of list) {
+      for (let i = 0; i + N <= ws.length; i++) {
+        const gram = ws.slice(i, i + N);
+        if (gram.filter((w) => !BOOK_STOPWORDS.has(w)).length < 2) continue;
+        const key = gram.join(' ');
+        if (!where.has(key)) where.set(key, new Set());
+        where.get(key).add(ci);
+      }
+    }
+  });
+  /** Extends [words] while every occurrence of it in those chapters has the same next (or previous) word. */
+  const grow = (words, chapterSet) => {
+    for (const step of [1, -1]) {
+      for (;;) {
+        let next = null;
+        let same = true;
+        for (const ci of chapterSet) {
+          for (const ws of sentences[ci]) {
+            for (let i = 0; same && i + words.length <= ws.length; i++) {
+              if (!words.every((w, k) => ws[i + k] === w)) continue;
+              const w = step === 1 ? ws[i + words.length] : ws[i - 1];
+              if (w === undefined || (next !== null && w !== next)) same = false;
+              else next = w;
+            }
+          }
+        }
+        if (!same || next === null) break;
+        words = step === 1 ? [...words, next] : [next, ...words];
+      }
+    }
+    return words.join(' ');
+  };
+  const within = (phrase, part) => ` ${phrase} `.includes(` ${part} `);
+  const recurring = [...where.entries()]
+    .filter(([, set]) => set.size >= 3)
+    .sort((a, b) => b[1].size - a[1].size || a[0].localeCompare(b[0]));
+  const reported = [];
+  for (const [gram, set] of recurring) {
+    const ws = gram.split(' ');
+    // A window of a phrase already reported, or one overlapping it by all but a word
+    if (reported.some((r) => within(r.gram, ws.slice(0, N - 1).join(' ')) || within(r.gram, ws.slice(1).join(' ')))) continue;
+    if (taste.allows.some((a) => gram.includes(a))) continue;
+    reported.push({ gram: grow(ws, set), chapters: [...set].map((ci) => chapters[ci].label) });
+    if (reported.length >= 12) break;
+  }
+  for (const r of reported) {
+    watch.push({ kind: 'recurring-phrase', detail: `"${r.gram}" in ${r.chapters.length} chapters (${r.chapters.join(', ')})` });
+  }
+
+  // Endings: most chapters closing on the same short narrative beat.
+  if (chapters.length >= 4) {
+    const short = chapters.filter((c) => {
+      const last = c.paragraphs.at(-1).text;
+      return !hasDialogue(last) && splitSentences(last).length === 1 && countWords(last) <= 10;
+    });
+    if (short.length * 3 >= chapters.length * 2) {
+      watch.push({
+        kind: 'same-ending',
+        detail: `${short.length} of ${chapters.length} chapters end on a one-sentence beat of 10 words or fewer (${short.map((c) => c.label).join(', ')}); vary how chapters close`,
+      });
+    }
+  }
+
+  // Habits: "not X, it was Y" turns in most chapters, even when no one chapter crosses its limit.
+  const turns = chapters.map((c) => {
+    let n = 0;
+    for (const p of c.paragraphs) {
+      const narr = stripDialogue(p.text);
+      n += (narr.match(ANTITHESIS_PATTERN) || []).length + [...narr.matchAll(ANTITHESIS_FRAGMENT)].length;
+    }
+    return [c.label, n];
+  }).filter(([, n]) => n);
+  if (chapters.length >= 3 && turns.length * 2 >= chapters.length) {
+    watch.push({
+      kind: 'antithesis-habit',
+      detail: `"not X, it was Y" turns in ${turns.length} of ${chapters.length} chapters (${turns.map(([l, n]) => `${l}×${n}`).join(', ')})`,
+    });
+  }
+
+  return { book: true, chapters: chapters.length, words, watch };
+}
+
+function printBook(res) {
+  console.log(`\n=== book | ${res.chapters} chapters | ${res.words}w | ${res.watch.length} watch ===`);
+  if (res.watch.length) {
+    console.log('WATCH:');
+    for (const item of res.watch) console.log(`  - (${item.kind}) ${item.detail}`);
+  }
+}
+
+function chapterFiles(dir) {
+  return fs.readdirSync(dir)
+    .filter((f) => f.endsWith('.md') && !f.startsWith('_') && !f.startsWith('.'))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
+    .map((f) => path.join(dir, f));
+}
+
 // CLI
 const args = process.argv.slice(2);
 let jsonMode = false;
+let bookMode = false;
 let profilePath = null;
 let tastePath = null;
 const files = [];
 
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--json') jsonMode = true;
+  else if (args[i] === '--book') bookMode = true;
   else if (args[i] === '--profile' && args[i + 1]) { profilePath = args[++i]; }
   else if (args[i] === '--taste' && args[i + 1]) { tastePath = args[++i]; }
   else files.push(args[i]);
 }
 
+if (bookMode) {
+  const defaultDir = ['novel/chapters', 'novel/scenes'].find((d) => fs.existsSync(d));
+  const expanded = files.length ? files : defaultDir ? [defaultDir] : [];
+  files.splice(0, files.length, ...expanded.flatMap((f) => (fs.statSync(f).isDirectory() ? chapterFiles(f) : [f])));
+}
+
 if (!files.length) {
-  console.error('Usage: node scripts/prose-check.mjs <chapter.md> [...] [--profile path.json] [--taste path.md] [--json]');
+  console.error('Usage: node scripts/prose-check.mjs <chapter.md> [...] [--profile path.json] [--taste path.md] [--json]\n' +
+    '       node scripts/prose-check.mjs --book [chapters-dir | files...] [--json]');
   process.exit(2);
 }
 
 const profile = loadProfile(profilePath);
-const allowPhrases = loadTasteAllows(tastePath, profilePath);
-const results = files.map((f) => analyzeFile(f, profile, allowPhrases));
+const taste = loadTaste(tastePath, profilePath);
+for (const note of taste.notes) console.error(note);
+
+if (bookMode) {
+  const res = analyzeBook(files, profile, taste);
+  if (jsonMode) console.log(JSON.stringify(res, null, 2));
+  else printBook(res);
+  process.exit(0);
+}
+
+const results = files.map((f) => analyzeFile(f, profile, taste));
 
 if (jsonMode) {
   console.log(JSON.stringify(results, null, 2));
