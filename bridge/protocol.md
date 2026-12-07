@@ -24,6 +24,7 @@ A wrong token gets `{ok:false,error:"unauthorized"}` and close code 4401.
 | `set.model` / `set.mode` / `set.effort` | `sessionId`, value | Modes: `default`, `acceptEdits`, `plan`, `bypassPermissions` |
 | `context.usage` / `mcp.status` / `commands.list` | `sessionId` | |
 | `session.rename` / `session.delete` | `sessionId`, `title?` | Claude only |
+| `antigravity.usage` | | Antigravity's limits from `agy -p /usage` (`agy-usage.js`): `{description, groups: [{name, description, buckets: [{id, name, description, window, remainingFraction, resetsAt}]}], credits}`. `window` is `weekly` or `5h`; `resetsAt` is epoch ms, null for an untouched limit; `credits` (from `/credits`) is null if it could not be read. Requests made while a read is running share it |
 | `fs.list` / `fs.mkdir` | `path` | Folders only. `fs.list` also returns `storage: {path, accessible}` for the phone's own storage (null off Android); it is not accessible until Termux has the storage permission |
 
 ## Events
@@ -45,7 +46,8 @@ events as Claude's: `stream_event` deltas, `assistant` messages with `text`, `th
 blocks (tool names mapped to Claude's where they match: `Bash`, `Edit`, `Write`, `Read`, `Grep`,
 `WebFetch`), `user` messages with `tool_result`, and a `result` per turn. An authentication error is an
 `assistant` message with `error: "authentication_failed"`. `set.model`, `set.effort`, `context.usage`
-and `mcp.status` are not available; `set.mode` works for modes Antigravity has.
+and `mcp.status` are not available; `set.mode` works for modes Antigravity has. Usage limits are not
+per session: `antigravity.usage`.
 
 ## Gemini writer
 

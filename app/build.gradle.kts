@@ -18,7 +18,7 @@ val bridgeAssetsDir = layout.buildDirectory.dir("generated/bridgeAssets")
 
 val packBridge = tasks.register<Tar>("packBridge") {
     from(rootProject.file("bridge")) {
-        include("server.js", "session.js", "acp.js", "gemini.js", "install.mjs", "tools/gemini-write.mjs", "package.json", "package-lock.json", "claude/**")
+        include("server.js", "session.js", "acp.js", "agy-usage.js", "gemini.js", "install.mjs", "tools/gemini-write.mjs", "package.json", "package-lock.json", "claude/**")
     }
     archiveFileName.set("bridge.tgz")
     compression = Compression.GZIP
@@ -44,8 +44,8 @@ android {
         // everything in the Linux environment run. Fine for a sideloaded app; Play would not accept it.
         @Suppress("ExpiredTargetSdkVersion")
         targetSdk = 28
-        versionCode = 15
-        versionName = "0.7.7"
+        versionCode = 16
+        versionName = "0.7.8"
     }
 
     signingConfigs {

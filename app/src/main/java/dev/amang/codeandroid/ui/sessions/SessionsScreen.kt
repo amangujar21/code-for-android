@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CreateNewFolder
+import androidx.compose.material.icons.outlined.DataUsage
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
@@ -69,6 +70,7 @@ import dev.amang.codeandroid.bridge.ConnectionState
 import dev.amang.codeandroid.bridge.FolderListing
 import dev.amang.codeandroid.bridge.SessionRow
 import dev.amang.codeandroid.ui.chat.TextPromptDialog
+import dev.amang.codeandroid.ui.chat.UsageSheet
 import dev.amang.codeandroid.ui.theme.extraColors
 import kotlinx.coroutines.launch
 
@@ -88,6 +90,8 @@ fun SessionsScreen(
     var picking by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<SessionRow?>(null) }
     var deleting by remember { mutableStateOf<SessionRow?>(null) }
+    var showUsage by remember { mutableStateOf(false) }
+    val antigravity = (ui.connection as? ConnectionState.Connected)?.hello?.agents?.antigravity == true
     val extra = extraColors
 
     LifecycleResumeEffect(Unit) {
@@ -100,6 +104,7 @@ fun SessionsScreen(
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Code", fontSize = 26.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton(onClick = viewModel::refresh) { Icon(Icons.Outlined.Refresh, "Refresh") }
+                if (antigravity) IconButton(onClick = { showUsage = true }) { Icon(Icons.Outlined.DataUsage, "Antigravity usage limits") }
                 IconButton(onClick = onSettings) { Icon(Icons.Outlined.Settings, "Connection and setup") }
             }
             Row(
@@ -222,7 +227,7 @@ fun SessionsScreen(
             recent = ui.recentFolders,
             list = viewModel::listFolder,
             create = viewModel::createFolder,
-            antigravity = (ui.connection as? ConnectionState.Connected)?.hello?.agents?.antigravity == true,
+            antigravity = antigravity,
             onPick = { cwd, agent ->
                 picking = false
                 onNew(cwd, agent)
@@ -230,6 +235,7 @@ fun SessionsScreen(
             onDismiss = { picking = false },
         )
     }
+    if (showUsage) UsageSheet(viewModel::antigravityUsage) { showUsage = false }
     renaming?.let { row ->
         TextPromptDialog("Rename session", row.title, "Rename", { viewModel.rename(row, it) }) { renaming = null }
     }

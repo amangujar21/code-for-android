@@ -56,6 +56,11 @@ Antigravity sessions use the same chat screen. The bridge runs `agy acp` and tra
 into the shapes the app renders for Claude: streamed text, tool cards, permission prompts. Model and
 effort pickers, context usage, renaming and deleting are Claude-only for now.
 
+Antigravity's usage limits (the weekly and 5-hour limits of each model group, how much is left and
+when each refreshes, plus any AI credits) open from the gauge icon on the session list, **Usage
+limits** in an Antigravity session's menu, or `/usage` there. The bridge reads them from Antigravity's
+own `/usage` and `/credits` (`agy -p /usage --output-format json`), which uses no quota.
+
 ## Bundled novel harness
 
 Setup also installs a skill into Claude's `~/.claude` (sources in `bridge/claude/`):

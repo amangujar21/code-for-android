@@ -68,13 +68,14 @@ import dev.amang.codeandroid.chat.ChatUi
 import dev.amang.codeandroid.chat.ChatViewModel
 import dev.amang.codeandroid.chat.PendingAttachment
 import dev.amang.codeandroid.chat.RunState
+import dev.amang.codeandroid.runtime.Agents
 import dev.amang.codeandroid.runtime.SignInState
 import dev.amang.codeandroid.ui.onboarding.SignInProgress
 import dev.amang.codeandroid.ui.theme.extraColors
 import dev.amang.codeandroid.voice.Speaker
 import java.io.File
 
-private enum class Sheet { Model, Mode, Context, Mcp, Attach, Rename }
+private enum class Sheet { Model, Mode, Context, Mcp, Usage, Attach, Rename }
 
 @Composable
 fun ChatScreen(
@@ -97,6 +98,7 @@ fun ChatScreen(
                 ChatEffect.ShowModeSheet -> sheet = Sheet.Mode
                 ChatEffect.ShowContextSheet -> sheet = Sheet.Context
                 ChatEffect.ShowMcpSheet -> sheet = Sheet.Mcp
+                ChatEffect.ShowUsageSheet -> sheet = Sheet.Usage
                 ChatEffect.ShowRename -> sheet = Sheet.Rename
                 ChatEffect.GoToSessions -> onBack()
                 is ChatEffect.NewSession -> onNewSession(effect.cwd, effect.agent)
@@ -213,6 +215,7 @@ fun ChatScreen(
         Sheet.Mode -> ModeSheet(ui.chat.mode, viewModel::setMode) { sheet = null }
         Sheet.Context -> ContextSheet(viewModel::contextUsage) { sheet = null }
         Sheet.Mcp -> McpSheet(viewModel::mcpStatus) { sheet = null }
+        Sheet.Usage -> UsageSheet(viewModel::antigravityUsage) { sheet = null }
         Sheet.Rename -> TextPromptDialog("Rename session", ui.title, "Rename", viewModel::rename) { sheet = null }
         Sheet.Attach -> AttachSheet(
             onPhotos = {
@@ -267,6 +270,7 @@ private fun TopBar(ui: ChatUi, onBack: () -> Unit, onMenu: (Sheet) -> Unit, onSt
                     add("Permission mode" to { onMenu(Sheet.Mode) })
                     add("Model" to { onMenu(Sheet.Model) })
                     add("Context usage" to { onMenu(Sheet.Context) })
+                    if (ui.agent == Agents.ANTIGRAVITY) add("Usage limits" to { onMenu(Sheet.Usage) })
                     add("MCP servers" to { onMenu(Sheet.Mcp) })
                     add("Rename" to { onMenu(Sheet.Rename) })
                 }

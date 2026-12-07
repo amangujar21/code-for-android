@@ -8,10 +8,11 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { AcpClient, AcpSession } from './acp.js';
+import { readAntigravityUsage } from './agy-usage.js';
 import { GEMINI_TOOL, GeminiRelay, geminiMcpServer } from './gemini.js';
 import { LiveSession } from './session.js';
 
-export const BRIDGE_VERSION = '0.7.7';
+export const BRIDGE_VERSION = '0.7.8';
 export const PROTOCOL_VERSION = 1;
 
 const IDLE_SESSION_TTL_MS = 30 * 60 * 1000;
@@ -39,8 +40,10 @@ function tokensMatch(expected, given) {
 
 /**
  * @param {{ token: string, home?: string, bridgeHome?: string, claudePath?: string, sharedStorage?: string | null, sdk: object,
- *   idleSessionTtlMs?: number, wakeLock?: ((on: boolean) => void) | null, agyPath?: string | null, acpClient?: object }} config
- *   `sdk` is the Agent SDK module and `wakeLock` the wake lock switch (both injected so tests can fake them).
+ *   idleSessionTtlMs?: number, wakeLock?: ((on: boolean) => void) | null, agyPath?: string | null, acpClient?: object,
+ *   antigravityUsage?: () => Promise<object> }} config
+ *   `sdk` is the Agent SDK module, `wakeLock` the wake lock switch and `antigravityUsage` the reader of Antigravity's
+ *   usage limits (all injected so tests can fake them).
  */
 export function createBridge(config) {
   const { sdk, token } = config;
@@ -72,6 +75,9 @@ export function createBridge(config) {
   }
   /** Ids of Antigravity sessions this bridge has seen, so requests that only carry an id go to the right agent. */
   const acpIds = new Set();
+  const antigravityUsage = config.antigravityUsage ?? (() => readAntigravityUsage({ command: agyPath, cwd: home }));
+  /** A read in progress, shared by everyone who asks meanwhile (each read starts two agy processes). */
+  let usageRead = null;
 
   // Claude's `gemini` tool reaches the Gemini app through the app's own connection.
   const gemini = new GeminiRelay();
@@ -301,6 +307,13 @@ export function createBridge(config) {
 
     async 'commands.list'({ sessionId }) {
       return { commands: await requireLive(sessionId).query.supportedCommands() };
+    },
+
+    /** Antigravity's weekly and 5-hour limits per model group, from its own `/usage`. */
+    async 'antigravity.usage'() {
+      if (!antigravityAvailable()) throw new Error('Antigravity CLI is not installed');
+      usageRead ??= antigravityUsage().finally(() => { usageRead = null; });
+      return await usageRead;
     },
 
     async 'session.rename'({ sessionId, title }) {

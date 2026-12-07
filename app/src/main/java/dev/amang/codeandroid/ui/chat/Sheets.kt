@@ -1,5 +1,6 @@
 package dev.amang.codeandroid.ui.chat
 
+import android.text.format.DateUtils
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -35,6 +36,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,13 +44,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.amang.codeandroid.bridge.AntigravityUsage
 import dev.amang.codeandroid.bridge.ContextUsage
 import dev.amang.codeandroid.bridge.McpStatus
 import dev.amang.codeandroid.bridge.ModelInfo
+import dev.amang.codeandroid.bridge.UsageBucket
 import dev.amang.codeandroid.ui.theme.extraColors
+import java.text.NumberFormat
+import kotlin.math.roundToInt
 
 val PermissionModes = listOf(
     Triple("default", "Default", "Ask before edits and commands"),
@@ -261,6 +268,100 @@ fun McpSheet(load: suspend () -> Result<McpStatus>, onDismiss: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Antigravity's weekly and 5-hour limits for each group of models, as its `/usage` reports them. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun UsageSheet(load: suspend () -> Result<AntigravityUsage>, onDismiss: () -> Unit) {
+    var attempt by remember { mutableIntStateOf(0) }
+    var result by remember { mutableStateOf<Result<AntigravityUsage>?>(null) }
+    LaunchedEffect(attempt) {
+        result = null
+        result = load()
+    }
+    val context = LocalContext.current
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 16.dp)) {
+            Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { SheetTitle("Antigravity usage") }
+                if (result != null) TextButton(onClick = { attempt++ }) { Text("Refresh") }
+            }
+            val usage = result?.getOrNull()
+            when {
+                result == null -> Loading()
+                usage == null -> ErrorText(result?.exceptionOrNull()?.message)
+                usage.groups.isEmpty() -> Text(
+                    "Antigravity reported no limits.",
+                    color = extraColors.muted,
+                    fontSize = 14.sp,
+                    modifier = Modifier.padding(horizontal = 20.dp),
+                )
+                else -> Column(Modifier.padding(horizontal = 20.dp)) {
+                    val now = System.currentTimeMillis()
+                    usage.groups.forEachIndexed { index, group ->
+                        if (index > 0) Spacer(Modifier.height(20.dp))
+                        Text(group.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        val models = group.description.removePrefix("Models within this group:").trim()
+                        if (models.isNotEmpty()) Text(models, color = extraColors.muted, fontSize = 12.sp, lineHeight = 16.sp)
+                        group.buckets.forEach { bucket ->
+                            Spacer(Modifier.height(12.dp))
+                            Row(Modifier.fillMaxWidth()) {
+                                Text(usageBucketLabel(bucket), fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                Text("${(bucket.remainingFraction * 100).roundToInt()}% left", color = extraColors.muted, fontSize = 14.sp)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            LinearProgressIndicator(
+                                progress = { bucket.remainingFraction.toFloat() },
+                                color = if (bucket.remainingFraction < 0.15) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            val resets = usageResetText(bucket, now)?.let { relative ->
+                                val at = bucket.resetsAt ?: return@let relative
+                                val day = if (at - now > 24 * 60 * 60_000L) DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY else 0
+                                "$relative · ${DateUtils.formatDateTime(context, at, day or DateUtils.FORMAT_SHOW_TIME)}"
+                            }
+                            if (resets != null) Text(resets, color = extraColors.muted, fontSize = 12.sp)
+                        }
+                    }
+                    val credits = usage.credits
+                    if (credits != null && credits > 0) {
+                        Spacer(Modifier.height(20.dp))
+                        Row(Modifier.fillMaxWidth()) {
+                            Text("AI credits", fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            Text(NumberFormat.getInstance().format(credits), color = extraColors.muted, fontSize = 14.sp)
+                        }
+                    }
+                    if (usage.description.isNotBlank()) {
+                        Spacer(Modifier.height(20.dp))
+                        Text(usage.description, color = extraColors.muted, fontSize = 12.sp, lineHeight = 16.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+fun usageBucketLabel(bucket: UsageBucket): String = when (bucket.window) {
+    "weekly" -> "Weekly limit"
+    "5h" -> "5-hour limit"
+    else -> bucket.name.removeSuffix(" Remaining").ifBlank { bucket.window }
+}
+
+/** "Resets in 3h 59m", or "Not used yet" for an untouched limit; null when Antigravity gave no time. */
+fun usageResetText(bucket: UsageBucket, now: Long): String? {
+    val at = bucket.resetsAt ?: return if (bucket.remainingFraction >= 1.0) "Not used yet" else null
+    val minutes = ((at - now + 59_999) / 60_000).coerceAtLeast(0)
+    val days = minutes / (24 * 60)
+    val hours = minutes % (24 * 60) / 60
+    val rest = minutes % 60
+    return when {
+        days > 0 -> "Resets in ${days}d ${hours}h"
+        hours > 0 -> "Resets in ${hours}h ${rest}m"
+        rest > 0 -> "Resets in ${rest}m"
+        else -> "Resets now"
     }
 }
 

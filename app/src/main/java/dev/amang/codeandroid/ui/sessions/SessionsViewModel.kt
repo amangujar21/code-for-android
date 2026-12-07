@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.amang.codeandroid.App
+import dev.amang.codeandroid.bridge.AntigravityUsage
 import dev.amang.codeandroid.bridge.ConnectionState
 import dev.amang.codeandroid.bridge.FolderListing
 import dev.amang.codeandroid.bridge.SessionList
@@ -91,6 +92,8 @@ class SessionsViewModel(application: Application) : AndroidViewModel(application
     suspend fun createFolder(path: String): Result<Unit> = runCatching {
         bridge.send("fs.mkdir") { put("path", path) }
     }
+
+    suspend fun antigravityUsage(): Result<AntigravityUsage> = runCatching { bridge.antigravityUsage() }
 
     /** Starts the bridge if it is not answering, then reconnects. */
     fun retryConnection() = app.wakeBridge(force = true)

@@ -157,6 +157,32 @@ data class McpServer(
 @Serializable
 data class McpStatus(val servers: List<McpServer> = emptyList())
 
+/** One of Antigravity's limits, from its `/usage`. */
+@Serializable
+data class UsageBucket(
+    val id: String = "",
+    /** Antigravity's own label, such as "Weekly Limit Remaining". */
+    val name: String = "",
+    val description: String = "",
+    /** "weekly" or "5h". */
+    val window: String = "",
+    val remainingFraction: Double = 0.0,
+    /** When the limit is full again (epoch millis); null while it is untouched. */
+    val resetsAt: Long? = null,
+)
+
+/** Models that share one set of limits. */
+@Serializable
+data class UsageGroup(val name: String = "", val description: String = "", val buckets: List<UsageBucket> = emptyList())
+
+@Serializable
+data class AntigravityUsage(
+    val description: String = "",
+    val groups: List<UsageGroup> = emptyList(),
+    /** AI credit balance; null when it could not be read. */
+    val credits: Double? = null,
+)
+
 @Serializable
 data class OutgoingAttachment(
     val kind: String,

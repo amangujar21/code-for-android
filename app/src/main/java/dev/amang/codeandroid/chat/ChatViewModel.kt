@@ -11,6 +11,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import dev.amang.codeandroid.App
 import dev.amang.codeandroid.bridge.AccountInfo
+import dev.amang.codeandroid.bridge.AntigravityUsage
 import dev.amang.codeandroid.bridge.BridgeJson
 import dev.amang.codeandroid.bridge.ConnectionState
 import dev.amang.codeandroid.bridge.ContextUsage
@@ -25,6 +26,7 @@ import dev.amang.codeandroid.bridge.arr
 import dev.amang.codeandroid.bridge.asTextOrNull
 import dev.amang.codeandroid.bridge.obj
 import dev.amang.codeandroid.bridge.str
+import dev.amang.codeandroid.runtime.Agents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +69,7 @@ sealed interface ChatEffect {
     data object ShowModeSheet : ChatEffect
     data object ShowContextSheet : ChatEffect
     data object ShowMcpSheet : ChatEffect
+    data object ShowUsageSheet : ChatEffect
     data object ShowRename : ChatEffect
     data object GoToSessions : ChatEffect
     data class NewSession(val cwd: String, val agent: String) : ChatEffect
@@ -167,7 +170,7 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
                     cwd = opened.cwd,
                     chat = chat,
                     models = opened.models,
-                    commands = visibleCommands(),
+                    commands = visibleCommands(opened.agent),
                     account = opened.account,
                     opening = false,
                 )
@@ -192,7 +195,7 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
         noteInit(event)
         val before = _ui.value.chat
         val after = ChatReducer.reduce(before, seq, event)
-        _ui.update { it.copy(chat = after, commands = visibleCommands()) }
+        _ui.update { it.copy(chat = after, commands = visibleCommands(it.agent)) }
         val id = _ui.value.sessionId ?: return
         if (after.runState != before.runState) app.turns.onRunState(id, _ui.value.title, after.runState)
         if (after.turnsCompleted != before.turnsCompleted) viewModelScope.launch { refreshTitle() }
@@ -204,10 +207,14 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
         message.arr("terminal_slash_commands")?.let { list -> terminalOnly = list.mapNotNull { it.asTextOrNull() }.toSet() }
     }
 
-    private fun visibleCommands(): List<SlashCommand> =
-        (NativeCommands.all + allCommands.filter { it.name !in NativeCommands.names })
+    private fun visibleCommands(agent: String): List<SlashCommand> {
+        val antigravity = agent == Agents.ANTIGRAVITY
+        val native = NativeCommands.all + if (antigravity) NativeCommands.antigravity else emptyList()
+        val nativeNames = NativeCommands.names + if (antigravity) NativeCommands.antigravityNames else emptySet()
+        return (native + allCommands.filter { it.name !in nativeNames })
             .filter { it.name !in terminalOnly && !it.name.startsWith("__") }
             .distinctBy { it.name }
+    }
 
     private suspend fun refreshTitle() {
         val id = _ui.value.sessionId ?: return
@@ -249,6 +256,8 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
             "permissions", "mode" -> ChatEffect.ShowModeSheet
             "context" -> ChatEffect.ShowContextSheet
             "mcp" -> ChatEffect.ShowMcpSheet
+            // Antigravity's own /usage only draws in its terminal UI; Claude's goes to Claude.
+            in NativeCommands.antigravityNames -> if (_ui.value.agent == Agents.ANTIGRAVITY) ChatEffect.ShowUsageSheet else return false
             "resume", "sessions", "exit", "quit" -> ChatEffect.GoToSessions
             "clear", "new" -> ChatEffect.NewSession(_ui.value.cwd, _ui.value.agent)
             "rename" -> if (argument.isEmpty()) ChatEffect.ShowRename else {
@@ -368,6 +377,8 @@ class ChatViewModel(application: Application, saved: SavedStateHandle) : Android
         bridge.request("mcp.status", McpStatus.serializer()) { put("sessionId", _ui.value.sessionId) }
     }
 
+    suspend fun antigravityUsage(): Result<AntigravityUsage> = runCatching { bridge.antigravityUsage() }
+
     override fun onCleared() {
         val id = _ui.value.sessionId ?: return
         // The session keeps running in the bridge; we only stop listening.
@@ -389,4 +400,8 @@ object NativeCommands {
         SlashCommand("login", "Sign in to Claude", builtin = true),
     )
     val names = setOf("model", "effort", "clear", "new", "resume", "permissions", "context", "mcp", "rename", "login", "exit", "quit")
+
+    /** Only in Antigravity sessions. */
+    val antigravity = listOf(SlashCommand("usage", "Show Antigravity's usage limits", builtin = true))
+    val antigravityNames = setOf("usage", "quota")
 }

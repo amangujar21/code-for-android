@@ -226,6 +226,10 @@ class BridgeClient(private val scope: CoroutineScope) {
         request(type, JsonObject.serializer(), timeoutMs, params)
     }
 
+    /** Antigravity's usage limits. The bridge asks agy for them, which can take a while to start under proot. */
+    suspend fun antigravityUsage(): AntigravityUsage =
+        request("antigravity.usage", AntigravityUsage.serializer(), timeoutMs = 90_000)
+
     suspend fun awaitConnected(): Hello =
         (state.first { it is ConnectionState.Connected } as ConnectionState.Connected).hello
 }
